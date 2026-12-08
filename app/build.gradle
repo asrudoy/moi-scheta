@@ -1,0 +1,40 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'ru.asrudoy.moischeta'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'ru.asrudoy.moischeta'
+        minSdk 21
+        targetSdk 34
+        versionCode 1
+        versionName '0.1'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Подписываем отладочным ключом, чтобы APK сразу ставился на устройство
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    // Разбор HTML. 1.15.3 — проверенно работает на Android 5+.
+    implementation 'org.jsoup:jsoup:1.15.3'
+    testImplementation 'junit:junit:4.13.2'
+}
