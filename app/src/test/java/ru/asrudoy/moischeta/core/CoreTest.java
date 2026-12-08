@@ -1,19 +1,11 @@
 package ru.asrudoy.moischeta.core;
 
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
-
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.InetSocketAddress;
 import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -23,7 +15,7 @@ import static org.junit.Assert.*;
 /** Проверка ядра на двух учебных «кабинетах», устроенных как реальные сайты провайдеров. */
 public class CoreTest {
 
-    private HttpServer server;
+    private MiniServer server;
     private String base;
 
     // состояние «сайтов»
@@ -36,23 +28,24 @@ public class CoreTest {
 
     @Before
     public void start() throws IOException {
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/mega/", this::mega);
-        server.createContext("/alc/", this::alc);
-        server.start();
-        base = "http://127.0.0.1:" + server.getAddress().getPort();
+        server = new MiniServer(r -> {
+            if (r.path.startsWith("/mega/")) mega(r);
+            else if (r.path.startsWith("/alc/")) alc(r);
+            else r.html(404, "nf");
+        });
+        base = "http://127.0.0.1:" + server.port();
     }
 
     @After
-    public void stop() {
-        server.stop(0);
+    public void stop() throws IOException {
+        server.stop();
     }
 
     // ---------- «Мегалайн»: форма без токенов, кабинет в /inc/main.php, даты ДД-ММ-ГГГГ ----------
 
-    private void mega(HttpExchange ex) throws IOException {
-        String path = ex.getRequestURI().getPath();
-        String cookie = ex.getRequestHeaders().getFirst("Cookie");
+    private void mega(MiniServer.Request ex) {
+        String path = ex.path.replaceFirst("\\?.*$", "");
+        String cookie = ex.header("Cookie");
         boolean auth = cookie != null && cookie.contains("mega_sid=ok");
         if (path.equals("/mega/")) {
             send(ex, 200, "<html><body><h1>Мегалайн</h1><form action='login.php' method='post'>"
@@ -61,7 +54,7 @@ public class CoreTest {
         } else if (path.equals("/mega/login.php")) {
             Map<String, String> f = form(ex);
             if ("user".equals(f.get("login")) && "secret".equals(f.get("password"))) {
-                ex.getResponseHeaders().add("Set-Cookie", "mega_sid=ok; path=/");
+                ex.addHeader("Set-Cookie", "mega_sid=ok; path=/");
                 redirect(ex, "/mega/inc/main.php");
             } else {
                 send(ex, 200, "<html><body>Неверный пароль<form action='login.php' method='post'>"
@@ -89,20 +82,20 @@ public class CoreTest {
 
     // ---------- «Алчевск»: одноразовый токен ordtik, сессия по cookie ----------
 
-    private void alc(HttpExchange ex) throws IOException {
-        String path = ex.getRequestURI().getPath();
-        String cookie = ex.getRequestHeaders().getFirst("Cookie");
+    private void alc(MiniServer.Request ex) {
+        String path = ex.path.replaceFirst("\\?.*$", "");
+        String cookie = ex.header("Cookie");
         String sid = null;
         if (cookie != null) {
             for (String c : cookie.split(";\\s*")) if (c.startsWith("PHPSESSID=")) sid = c.substring(10);
         }
         if (sid == null) {
             sid = UUID.randomUUID().toString();
-            ex.getResponseHeaders().add("Set-Cookie", "PHPSESSID=" + sid + "; path=/; HttpOnly");
+            ex.addHeader("Set-Cookie", "PHPSESSID=" + sid + "; path=/; HttpOnly");
         }
         if (path.equals("/alc/")) {
             redirect(ex, "/alc/login.php");
-        } else if (path.equals("/alc/login.php") && ex.getRequestMethod().equals("GET")) {
+        } else if (path.equals("/alc/login.php") && ex.method.equals("GET")) {
             String tok = UUID.randomUUID().toString().substring(0, 8);
             alcTokens.put(sid, tok);
             send(ex, 200, "<html><body><form method='POST' action='/alc/login.php'>"
@@ -266,32 +259,24 @@ public class CoreTest {
         throw new AssertionError("нет значения " + text);
     }
 
-    private static Map<String, String> form(HttpExchange ex) throws IOException {
-        InputStream in = ex.getRequestBody();
-        ByteArrayOutputStream b = new ByteArrayOutputStream();
-        byte[] buf = new byte[4096];
-        int n;
-        while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+    private static Map<String, String> form(MiniServer.Request ex) {
         Map<String, String> m = new HashMap<>();
-        for (String kv : b.toString("US-ASCII").split("&")) {
-            int i = kv.indexOf('=');
-            if (i > 0) m.put(URLDecoder.decode(kv.substring(0, i), "UTF-8"), URLDecoder.decode(kv.substring(i + 1), "UTF-8"));
+        try {
+            for (String kv : new String(ex.body, "US-ASCII").split("&")) {
+                int i = kv.indexOf('=');
+                if (i > 0) m.put(URLDecoder.decode(kv.substring(0, i), "UTF-8"), URLDecoder.decode(kv.substring(i + 1), "UTF-8"));
+            }
+        } catch (IOException e) {
+            throw new RuntimeException(e);
         }
         return m;
     }
 
-    private static void redirect(HttpExchange ex, String to) throws IOException {
-        ex.getResponseHeaders().add("Location", to);
-        ex.sendResponseHeaders(302, -1);
-        ex.close();
+    private static void redirect(MiniServer.Request ex, String to) {
+        ex.redirect(to);
     }
 
-    private static void send(HttpExchange ex, int code, String html) throws IOException {
-        byte[] b = html.getBytes(StandardCharsets.UTF_8);
-        ex.getResponseHeaders().add("Content-Type", "text/html; charset=utf-8");
-        ex.sendResponseHeaders(code, b.length);
-        OutputStream os = ex.getResponseBody();
-        os.write(b);
-        os.close();
+    private static void send(MiniServer.Request ex, int code, String html) {
+        ex.html(code, html);
     }
 }
