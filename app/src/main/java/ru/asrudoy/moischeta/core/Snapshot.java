@@ -61,6 +61,8 @@ public final class Snapshot {
         }
 
         if (!frames.isEmpty()) body.prependChild(framesBar(frames));
+        // ссылки, картинки и стили сайта — относительно его адреса (и в WebView, и во фрейме на телефоне)
+        doc.head().prependElement("base").attr("href", page.url);
         doc.head().appendElement("meta").attr("name", "viewport").attr("content", "width=device-width, initial-scale=1");
         doc.head().appendElement("style").appendChild(new org.jsoup.nodes.DataNode(STYLE));
         body.appendElement("script").appendChild(new org.jsoup.nodes.DataNode(SCRIPT));
@@ -119,13 +121,18 @@ public final class Snapshot {
                     + ".ms-frames{background:#fff3bf;color:#000;padding:10px;margin:6px;border:2px solid #f08c00;"
                     + "font:16px sans-serif;word-break:break-all}";
 
-    // Работает и на старых WebView (без closest).
+    // Работает и на старых WebView (без closest). В приложении нажатие уходит в MS.pick (WebView),
+    // в браузере телефона (снимок во фрейме страницы настройки ТВ) — в parent.msPick / parent.msNav.
     private static final String SCRIPT =
-            "(function(){function f(t){while(t&&t.nodeType===1){if(t.className&&(' '+t.className+' ')"
-                    + ".indexOf(' ms-pick ')>=0)return t;t=t.parentNode;}return null;}"
-                    + "function go(t,e){if(!t)return;e.preventDefault();e.stopPropagation();"
-                    + "if(window.MS)MS.pick(t.getAttribute('data-ms'));}"
-                    + "document.addEventListener('click',function(e){go(f(e.target),e);},true);"
+            "(function(){function up(t,cls,tag){while(t&&t.nodeType===1){"
+                    + "if(cls&&t.className&&(' '+t.className+' ').indexOf(' '+cls+' ')>=0)return t;"
+                    + "if(tag&&t.tagName===tag&&t.getAttribute('href'))return t;t=t.parentNode;}return null;}"
+                    + "function pick(i){if(window.MS)MS.pick(i);else if(window.parent&&parent.msPick)parent.msPick(i);}"
+                    + "function go(t,e){var p=up(t,'ms-pick',null);if(p){e.preventDefault();e.stopPropagation();"
+                    + "pick(p.getAttribute('data-ms'));return;}"
+                    + "if(!window.MS&&window.parent&&parent.msNav){var a=up(t,null,'A');"
+                    + "if(a){e.preventDefault();e.stopPropagation();parent.msNav(a.href);}}}"
+                    + "document.addEventListener('click',function(e){go(e.target,e);},true);"
                     + "document.addEventListener('keydown',function(e){if(e.keyCode===13||e.keyCode===23)"
-                    + "go(f(document.activeElement),e);},true);})();";
+                    + "go(document.activeElement,e);},true);})();";
 }

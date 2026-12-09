@@ -25,6 +25,7 @@ import java.util.concurrent.Executors;
 import ru.asrudoy.moischeta.core.Account;
 import ru.asrudoy.moischeta.core.SimpleDate;
 import ru.asrudoy.moischeta.core.Updater;
+import ru.asrudoy.moischeta.core.Weather;
 
 /** Главный экран: карточки кабинетов с балансом и сроком. */
 public class MainActivity extends Activity {
@@ -39,17 +40,39 @@ public class MainActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService pool = Executors.newFixedThreadPool(3);
     private boolean firstRender = true;
+    private Prefs prefs;
+    private TextView clock, date, weatherNow, weatherMore;
+    private LinearLayout weatherBox;
+    private boolean weatherLoading;
+    private static final long WEATHER_MS = 60 * 60 * 1000L;
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            updateClock();
+            main.postDelayed(this, 10000);
+        }
+    };
+    private final Runnable weatherTick = new Runnable() {
+        @Override
+        public void run() {
+            loadWeather(false);
+            main.postDelayed(this, 10 * 60 * 1000L);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         store = Store.get(this);
+        prefs = new Prefs(this);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Ui.BG);
         int p = Ui.px(this, 16);
         root.setPadding(p, p, p, 0);
+
+        root.addView(buildHeader());
 
         LinearLayout top = Ui.row(this);
         TextView title = Ui.bold(Ui.text(this, getString(R.string.app_name), 26, Ui.TEXT));
@@ -85,6 +108,104 @@ public class MainActivity extends Activity {
         super.onResume();
         render();
         refreshAll(false);
+        main.post(tick);
+        main.post(weatherTick);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        main.removeCallbacks(tick);
+        main.removeCallbacks(weatherTick);
+    }
+
+    // ---------- часы и погода ----------
+
+    private boolean wide() {
+        return getResources().getConfiguration().screenWidthDp >= 720;
+    }
+
+    private View buildHeader() {
+        LinearLayout h = Ui.row(this);
+        h.setPadding(0, 0, 0, Ui.px(this, 12));
+        boolean wide = wide();
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        clock = Ui.bold(Ui.text(this, "", 64, Ui.TEXT));
+        clock.setIncludeFontPadding(false);
+        date = Ui.text(this, "", 20, Ui.MUTED);
+        left.addView(clock);
+        left.addView(date);
+        left.setVisibility(wide ? View.VISIBLE : View.GONE); // на телефоне часы и так есть
+        h.addView(left, new LinearLayout.LayoutParams(0, -2, 1));
+
+        weatherBox = new LinearLayout(this);
+        weatherBox.setOrientation(LinearLayout.VERTICAL);
+        weatherBox.setGravity(wide ? Gravity.END : Gravity.START);
+        weatherNow = Ui.bold(Ui.text(this, "", wide ? 44 : 28, Ui.TEXT));
+        weatherNow.setGravity(wide ? Gravity.END : Gravity.START);
+        weatherMore = Ui.text(this, "", wide ? 18 : 15, Ui.MUTED);
+        weatherMore.setGravity(wide ? Gravity.END : Gravity.START);
+        weatherBox.addView(weatherNow);
+        weatherBox.addView(weatherMore);
+        h.addView(weatherBox, wide ? new LinearLayout.LayoutParams(-2, -2) : new LinearLayout.LayoutParams(0, -2, 1));
+        return h;
+    }
+
+    private void updateClock() {
+        java.util.Date now = new java.util.Date();
+        clock.setText(android.text.format.DateFormat.getTimeFormat(this).format(now));
+        String d = new java.text.SimpleDateFormat("EEEE, d MMMM", new java.util.Locale("ru")).format(now);
+        date.setText(d);
+        showWeather();
+    }
+
+    private void showWeather() {
+        Weather.City city = prefs.city();
+        Weather.Forecast f = city == null ? null : prefs.forecast();
+        if (city == null) {
+            weatherBox.setVisibility(View.GONE);
+            return;
+        }
+        weatherBox.setVisibility(View.VISIBLE);
+        if (f == null) {
+            weatherNow.setText("");
+            weatherMore.setText(weatherLoading ? "Погода: загрузка…" : "Погода: нет данных");
+            return;
+        }
+        weatherNow.setText(Weather.temp(f.temp) + "  " + Weather.icon(f.code, f.day));
+        StringBuilder b = new StringBuilder(city.name);
+        String desc = Weather.describe(f.code);
+        if (!desc.isEmpty()) b.append(" · ").append(desc);
+        if (f.hasTomorrow) {
+            b.append("\nзавтра ").append(Weather.temp(f.tomorrowMin)).append("…").append(Weather.temp(f.tomorrowMax))
+                    .append(" ").append(Weather.icon(f.tomorrowCode, true));
+        }
+        if (System.currentTimeMillis() - f.fetchedAt > 3 * WEATHER_MS) b.append("\nданные от ").append(Ui.time(f.fetchedAt));
+        weatherMore.setText(b.toString());
+    }
+
+    private void loadWeather(boolean force) {
+        Weather.City city = prefs.city();
+        if (city == null || weatherLoading) return;
+        Weather.Forecast old = prefs.forecast();
+        if (!force && old != null && System.currentTimeMillis() - old.fetchedAt < WEATHER_MS) return;
+        weatherLoading = true;
+        showWeather();
+        pool.execute(() -> {
+            Weather.Forecast f = null;
+            try {
+                f = Weather.fetch(city.lat, city.lon);
+            } catch (Exception ignored) {
+                // покажем прошлые данные, попробуем позже
+            }
+            final Weather.Forecast res = f;
+            main.post(() -> {
+                weatherLoading = false;
+                if (res != null && city.name.equals(prefs.city() == null ? "" : prefs.city().name)) prefs.setForecast(res);
+                showWeather();
+            });
+        });
     }
 
     @Override
@@ -94,13 +215,18 @@ public class MainActivity extends Activity {
     }
 
     private void showMenu() {
-        String[] items = {"Передать кабинеты на другое устройство", "Получить кабинеты с другого устройства",
+        String[] items = {"Настроить с телефона (QR-код)", "Погода: выбрать город",
+                "Передать кабинеты на другое устройство", "Получить кабинеты с другого устройства",
                 "Удалить все кабинеты"};
         new AlertDialog.Builder(this)
                 .setItems(items, (d, w) -> {
-                    if (w == 0 || w == 1) {
+                    if (w == 0) {
+                        startActivity(new Intent(this, SetupActivity.class));
+                    } else if (w == 1) {
+                        startActivity(new Intent(this, CityActivity.class));
+                    } else if (w == 2 || w == 3) {
                         Intent i = new Intent(this, TransferActivity.class);
-                        i.putExtra(TransferActivity.EXTRA_MODE, w == 0 ? TransferActivity.MODE_SEND : TransferActivity.MODE_RECEIVE);
+                        i.putExtra(TransferActivity.EXTRA_MODE, w == 2 ? TransferActivity.MODE_SEND : TransferActivity.MODE_RECEIVE);
                         startActivity(i);
                     } else {
                         confirmClear();
@@ -154,7 +280,8 @@ public class MainActivity extends Activity {
         if (accounts.isEmpty()) {
             TextView t = Ui.text(this, "Кабинетов пока нет.\n\nНажмите «+ Добавить», введите адрес личного кабинета, "
                     + "логин и пароль, а затем покажите, где на странице баланс.\n\n"
-                    + "Или перенесите готовые кабинеты с телефона: «Ещё…» → «Получить кабинеты с другого устройства».",
+                    + "На телевизоре удобнее настроить с телефона: «Ещё…» → «Настроить с телефона (QR-код)». "
+                    + "Или перенесите готовые кабинеты: «Ещё…» → «Получить кабинеты с другого устройства».",
                     18, Ui.MUTED);
             t.setGravity(Gravity.CENTER);
             t.setPadding(0, Ui.px(this, 48), 0, 0);

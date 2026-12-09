@@ -18,6 +18,7 @@ import java.util.Date;
 import java.util.Locale;
 
 import ru.asrudoy.moischeta.core.Account;
+import ru.asrudoy.moischeta.core.Palette;
 import ru.asrudoy.moischeta.core.SimpleDate;
 
 /** Общие элементы интерфейса: тёмная тема, крупный шрифт, заметный фокус для пульта. */
@@ -150,18 +151,11 @@ final class Ui {
 
     // ---------- цвета шапок карточек ----------
 
-    static final String[] PALETTE_NAMES = {
-            "Синий", "Бирюзовый", "Зелёный", "Оливковый", "Оранжевый",
-            "Красный", "Малиновый", "Фиолетовый", "Индиго", "Серый"};
-    static final int[] PALETTE = {
-            Color.rgb(25, 113, 194), Color.rgb(12, 133, 153), Color.rgb(47, 158, 68), Color.rgb(116, 140, 26),
-            Color.rgb(232, 89, 12), Color.rgb(201, 42, 42), Color.rgb(194, 37, 92), Color.rgb(132, 54, 179),
-            Color.rgb(66, 83, 199), Color.rgb(90, 98, 110)};
+    static final String[] PALETTE_NAMES = Palette.NAMES;
 
     /** Цвет шапки: выбранный или автоматический (стабильный для кабинета). */
     static int headerColor(Account a) {
-        if (a.color >= 0 && a.color < PALETTE.length) return PALETTE[a.color];
-        return PALETTE[(a.id.hashCode() & 0x7fffffff) % PALETTE.length];
+        return 0xFF000000 | Palette.rgb(a);
     }
 
     static GradientDrawable topRounded(Context c, int color, float radiusDp) {

@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мои счета — настройка ТВ</title>
+<style>
+  :root { --bg:#0b0f14; --panel:#18202b; --field:#111821; --text:#eceff5; --muted:#96a0af; --accent:#ffc400; --danger:#e03131; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  header { position:sticky; top:0; z-index:5; background:#0b0f14ee; padding:12px 16px; display:flex; align-items:center; gap:10px; border-bottom:1px solid #222c38; }
+  header h1 { font-size:19px; margin:0; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  main { max-width:640px; margin:0 auto; padding:16px; }
+  button { font:inherit; color:var(--text); background:#263040; border:0; border-radius:10px; padding:10px 14px; cursor:pointer; }
+  button:active { background:#3c4b62; }
+  button.primary { background:var(--accent); color:#000; font-weight:600; }
+  button.danger { background:#5c1a1a; }
+  button.wide { width:100%; margin-top:10px; }
+  label { display:block; color:var(--muted); font-size:14px; margin:14px 0 4px; }
+  input { width:100%; font:inherit; font-size:17px; color:var(--text); background:var(--field); border:1px solid #2a3546; border-radius:8px; padding:11px; }
+  input:focus { outline:2px solid var(--accent); border-color:transparent; }
+  .row { display:flex; gap:8px; align-items:center; }
+  .row input { flex:1; }
+  .hint { color:var(--muted); font-size:13px; margin-top:4px; }
+  .card { border-radius:14px; overflow:hidden; margin-bottom:12px; background:#1e2838; }
+  .card .head { padding:9px 14px; font-weight:700; font-size:18px; color:#fff; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .card .head button { padding:6px 12px; font-size:14px; background:#00000033; }
+  .card .body { padding:8px 14px 12px; }
+  .bal { font-size:30px; font-weight:700; }
+  .lvl0 { background:#163a28; } .lvl1 { background:#5c4600; } .lvl2 { background:#641818; } .lvl3 { background:#34373c; } .lvl4 { background:#1e2838; }
+  .err { color:var(--accent); font-size:14px; margin-top:4px; }
+  .muted { color:var(--muted); }
+  .section { background:var(--panel); border-radius:14px; padding:14px; margin-top:18px; }
+  .section h2 { font-size:17px; margin:0 0 6px; }
+  .swatches { display:flex; flex-wrap:wrap; gap:8px; }
+  .sw { width:44px; height:44px; border-radius:10px; border:3px solid transparent; padding:0; }
+  .sw.sel { border-color:var(--accent); }
+  .sw.auto { background:#263040; font-size:12px; width:auto; padding:0 10px; }
+  .rules div { margin:3px 0; }
+  .city { display:block; width:100%; text-align:left; margin-top:6px; background:var(--field); }
+  #pick { position:fixed; inset:0; background:var(--bg); display:none; flex-direction:column; z-index:10; }
+  #pick .bar { padding:8px; display:flex; gap:8px; align-items:center; border-bottom:1px solid #222c38; }
+  #pick .info { flex:1; font-size:13px; color:var(--muted); }
+  #frame { flex:1; width:100%; border:0; background:#fff; }
+  #sheet { position:fixed; left:0; right:0; bottom:0; background:var(--panel); padding:16px; border-radius:16px 16px 0 0; z-index:20; display:none; box-shadow:0 -8px 30px #000a; }
+  #sheet .val { font-size:22px; font-weight:700; margin-bottom:8px; }
+  #toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#263040; padding:10px 16px; border-radius:10px; z-index:30; display:none; max-width:90%; }
+  .busy { opacity:.6; pointer-events:none; }
+</style>
+</head>
+<body>
+<header><h1 id="title">Мои счета</h1><button id="headBtn" style="display:none"></button></header>
+<main id="app"><p class="muted">Загрузка…</p></main>
+
+<div id="pick">
+  <div class="bar">
+    <button id="pickBack">←</button>
+    <div class="info" id="pickInfo">Вход в кабинет…</div>
+    <button class="primary" id="pickDone">Готово</button>
+  </div>
+  <iframe id="frame"></iframe>
+</div>
+<div id="sheet"></div>
+<div id="toast"></div>
+
+<script>
+var K = (location.search.match(/[?&]k=([^&]+)/) || [])[1] || '';
+var S = null;          // состояние с ТВ
+var E = null;          // правка: {sid, account}
+var pages = [];        // страницы внутри кабинета
+var app = document.getElementById('app');
+
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function api(path, body) {
+  return fetch(path + (path.indexOf('?') < 0 ? '?' : '&') + 'k=' + K, body === undefined ? {} : {method: 'POST', body: JSON.stringify(body)})
+    .then(function (r) { if (r.status === 403) throw new Error('Нет доступа — отсканируйте QR-код на ТВ ещё раз'); return r.json(); });
+}
+function toast(t, ms) { var el = document.getElementById('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(function () { el.style.display = 'none'; }, ms || 2500); }
+function fail(e) { toast(e.message || String(e), 5000); }
+function money(v) {
+  var whole = Math.abs(v - Math.round(v)) < 0.005;
+  var s = Math.abs(v).toFixed(whole ? 0 : 2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  return (v < 0 ? '−' : '') + s + ' ₽';
+}
+function days(n) { var a = Math.abs(n), m10 = a % 10, m100 = a % 100; return a + ' ' + (m10 === 1 && m100 !== 11 ? 'день' : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? 'дня' : 'дней'); }
+
+// ================= главный экран =================
+function home() {
+  E = null;
+  document.getElementById('headBtn').style.display = 'none';
+  api('/api/state').then(function (s) {
+    S = s;
+    document.getElementById('title').textContent = 'Мои счета · ' + s.device;
+    var h = '';
+    if (!s.accounts.length) h += '<p class="muted">На телевизоре пока нет кабинетов.</p>';
+    s.accounts.forEach(function (a) {
+      var line = '';
+      if (a.until) line = (a.untilEstimated ? '≈ до ' : 'до ') + a.until + (a.daysLeft != null ? (a.daysLeft < 0 ? ' · срок прошёл' : a.daysLeft === 0 ? ' · сегодня последний день' : ' · ещё ' + days(a.daysLeft)) : '');
+      h += '<div class="card lvl' + a.level + '"><div class="head" style="background:' + a.colorHex + '"><span>' + esc(a.title) + '</span>'
+        + '<button onclick="edit(\'' + a.id + '\')">Изменить</button></div><div class="body">'
+        + '<div class="bal">' + (a.balance != null ? money(a.balance) : (a.rules.length ? '—' : 'не настроено')) + '</div>'
+        + (line ? '<div>' + esc(line) + '</div>' : '')
+        + (a.error ? '<div class="err">⚠ ' + esc(a.error) + '</div>' : '')
+        + '</div></div>';
+    });
+    h += '<button class="primary wide" onclick="edit(null)">+ Добавить кабинет</button>';
+    h += '<div class="section"><h2>Погода на экране ТВ</h2><div class="muted">' + (s.city ? 'Город: ' + esc(s.city) : 'Город не выбран — погода не показывается.') + '</div>'
+      + '<label>Найти город</label><div class="row"><input id="cityQ" placeholder="например, Алчевск"><button onclick="findCity()">Найти</button></div>'
+      + '<div id="cities"></div>' + (s.city ? '<button class="wide" onclick="setCity(null)">Не показывать погоду</button>' : '') + '</div>';
+    h += '<p class="hint" style="margin-top:20px">Изменения сразу появляются на телевизоре. Страница работает, пока на ТВ открыт экран с QR-кодом.</p>';
+    app.innerHTML = h;
+    document.getElementById('cityQ').addEventListener('keydown', function (e) { if (e.key === 'Enter') findCity(); });
+  }).catch(function (e) { app.innerHTML = '<p class="err">' + esc(e.message) + '</p>'; });
+}
+
+var foundCities = [];
+function findCity() {
+  var q = document.getElementById('cityQ').value.trim();
+  if (q.length < 2) return;
+  document.getElementById('cities').innerHTML = '<p class="muted">Поиск…</p>';
+  api('/api/cities?q=' + encodeURIComponent(q)).then(function (list) {
+    foundCities = list;
+    document.getElementById('cities').innerHTML = list.length ? list.map(function (c, i) {
+      return '<button class="city" onclick="setCity(' + i + ')"><b>' + esc(c.name) + '</b> <span class="muted">' + esc(c.region) + '</span></button>';
+    }).join('') : '<p class="muted">Ничего не найдено (или нет интернета на ТВ).</p>';
+  }).catch(fail);
+}
+function setCity(i) {
+  var c = i == null ? {name: ''} : foundCities[i];
+  api('/api/city', c).then(function () { toast(i == null ? 'Погода выключена' : 'Город: ' + c.name); home(); }).catch(fail);
+}
+
+// ================= правка кабинета =================
+function edit(id) {
+  api('/api/session/start', {id: id || ''}).then(function (r) {
+    E = {sid: r.sid, account: r.account, isNew: !id};
+    renderEdit();
+  }).catch(fail);
+}
+
+function renderEdit() {
+  var a = E.account;
+  var hb = document.getElementById('headBtn');
+  hb.textContent = '← Список'; hb.style.display = ''; hb.onclick = home;
+  document.getElementById('title').textContent = E.isNew ? 'Новый кабинет' : a.title;
+  var sw = '<button class="sw auto' + (a.color < 0 ? ' sel' : '') + '" onclick="setColor(-1)">Авто</button>';
+  S.palette.forEach(function (c, i) { sw += '<button class="sw' + (a.color === i ? ' sel' : '') + '" title="' + esc(c.name) + '" style="background:' + c.hex + '" onclick="setColor(' + i + ')"></button>'; });
+  app.innerHTML =
+      '<label>Название</label><input id="f_name" value="' + esc(a.name) + '" placeholder="например, Интернет дома">'
+    + '<label>Адрес личного кабинета</label><input id="f_url" value="' + esc(a.url) + '" placeholder="stat.provider.ru или http://…" autocapitalize="off" autocorrect="off" inputmode="url">'
+    + '<div class="hint">Без http:// сначала пробуется https://, затем http://</div>'
+    + '<label>Логин</label><input id="f_login" value="' + esc(a.login) + '" autocapitalize="off" autocorrect="off">'
+    + '<label>Пароль</label><div class="row"><input id="f_password" type="password" placeholder="' + (a.hasPassword ? 'сохранён — оставьте пустым, чтобы не менять' : '') + '">'
+    + '<button onclick="togglePw(this)">Показать</button></div>'
+    + '<label>Цвет шапки</label><div class="swatches">' + sw + '</div>'
+    + '<label>Порядок на экране (меньше — выше)</label><input id="f_order" type="number" value="' + a.order + '">'
+    + '<button class="primary wide" style="margin-top:20px" onclick="openPicker()">Войти и показать, где баланс</button>'
+    + '<div class="rules" id="rules" style="margin-top:12px"></div>'
+    + '<button class="wide" onclick="resetRules()">Сбросить выбранные значения</button>'
+    + '<div class="section"><div class="muted" style="font-size:14px">Если на сайте нет даты «оплачено до», срок посчитается по абонплате. Её и дату списания можно выбрать на странице или ввести здесь:</div>'
+    + '<label>Абонплата в месяц, ₽</label><input id="f_fee" inputmode="decimal" value="' + (a.feeManual > 0 ? a.feeManual : '') + '">'
+    + '<label>День списания (число месяца)</label><input id="f_day" type="number" value="' + (a.chargeDay > 0 ? a.chargeDay : '') + '"></div>'
+    + '<div class="row" style="margin-top:20px"><button class="primary" style="flex:1" onclick="saveAcc()">Сохранить</button>'
+    + (E.isNew ? '' : '<button class="danger" onclick="delAcc()">Удалить</button>') + '</div>';
+  showRules(a.rules);
+}
+
+function togglePw(b) { var f = document.getElementById('f_password'); var show = f.type === 'password'; f.type = show ? 'text' : 'password'; b.textContent = show ? 'Скрыть' : 'Показать'; }
+function setColor(i) { collect(); E.account.color = i; var pal = S.palette[i]; if (pal) E.account.colorHex = pal.hex; var pw = document.getElementById('f_password').value; renderEdit(); document.getElementById('f_password').value = pw; }
+function val(id) { return document.getElementById(id).value; }
+function collect() {
+  var a = E.account;
+  a.name = val('f_name'); a.url = val('f_url'); a.login = val('f_login');
+  a.order = parseInt(val('f_order'), 10) || 0;
+  a.feeManual = parseFloat(val('f_fee').replace(',', '.').replace(/\s/g, '')) || 0;
+  a.chargeDay = parseInt(val('f_day'), 10) || 0;
+  return {name: a.name, url: a.url, login: a.login, password: val('f_password'), color: a.color, order: a.order, feeManual: a.feeManual, chargeDay: a.chargeDay};
+}
+function showRules(rules) {
+  E.account.rules = rules;
+  document.getElementById('rules').innerHTML = rules.length ? rules.map(function (r) {
+    return '<div>✓ <b>' + esc(r.name) + ':</b> ' + esc(r.sample) + (r.label ? ' <span class="muted">(рядом «' + esc(r.label) + '»)</span>' : '') + '</div>';
+  }).join('') : '<div class="muted">Значения ещё не выбраны.</div>';
+}
+function resetRules() { api('/api/session/reset', {sid: E.sid}).then(function (r) { if (r.error) throw new Error(r.error); showRules(r.rules); }).catch(fail); }
+function saveAcc() {
+  var f = collect();
+  if (!E.account.rules.length && !confirm('Баланс на странице ещё не выбран. Сохранить всё равно?')) return;
+  api('/api/session/save', {sid: E.sid, fields: f}).then(function (r) { if (r.error) throw new Error(r.error); toast('Сохранено — уже на телевизоре'); home(); }).catch(fail);
+}
+function delAcc() {
+  if (!confirm('Удалить кабинет «' + E.account.title + '» с телевизора?')) return;
+  api('/api/delete', {id: E.account.id}).then(function () { toast('Удалено'); home(); }).catch(fail);
+}
+
+// ================= выбор значения на снимке страницы =================
+var pickEl = document.getElementById('pick'), frame = document.getElementById('frame'), info = document.getElementById('pickInfo');
+var loading = false;
+
+function openPicker() {
+  var f = collect();
+  if (!E.account.url || !E.account.login || (!f.password && !E.account.hasPassword)) { toast('Заполните адрес, логин и пароль', 4000); return; }
+  pages = [];
+  pickEl.style.display = 'flex';
+  frame.src = 'about:blank';
+  load(null, f);
+}
+
+function load(url, fields) {
+  if (loading) return;
+  loading = true;
+  info.textContent = url ? 'Открываю страницу…' : 'Телевизор входит в кабинет…';
+  var body = {sid: E.sid, url: url || ''};
+  if (fields) body.fields = fields;
+  api('/api/session/open', body).then(function (r) {
+    loading = false;
+    if (r.error) { info.textContent = r.error; toast(r.error, 6000); if (!pages.length) closePicker(); return; }
+    if (fields && fields.password) E.account.hasPassword = true;
+    pages.push(r.url);
+    frame.src = '/snap?k=' + K + '&sid=' + E.sid + '&n=' + Date.now();
+    info.textContent = r.count ? 'Нажмите на значение: жёлтые — числа, голубые — даты. Ссылки открывают разделы кабинета.' : 'На этой странице нет чисел — перейдите по ссылке в нужный раздел.';
+  }).catch(function (e) { loading = false; fail(e); });
+}
+window.msNav = function (href) { if (/^https?:/i.test(href)) load(href); };
+window.msPick = function (i) {
+  var el = frame.contentDocument && frame.contentDocument.querySelector('[data-ms="' + i + '"]');
+  var isDate = el && /\bms-date\b/.test(el.className);
+  var text = el ? el.textContent : '';
+  var roles = isDate ? [[1, 'Оплачено до (срок)'], [3, 'Дата следующего списания']] : [[0, 'Баланс'], [2, 'Абонплата в месяц']];
+  var sh = document.getElementById('sheet');
+  sh.innerHTML = '<div class="val">«' + esc(text) + '» — это…</div>' + roles.map(function (r) {
+    return '<button class="wide" onclick="choose(' + i + ',' + r[0] + ')">' + r[1] + '</button>';
+  }).join('') + '<button class="wide" style="background:transparent" onclick="closeSheet()">Отмена</button>';
+  sh.style.display = 'block';
+};
+function closeSheet() { document.getElementById('sheet').style.display = 'none'; }
+function choose(i, role) {
+  closeSheet();
+  api('/api/session/pick', {sid: E.sid, index: i, role: role}).then(function (r) {
+    if (r.error) throw new Error(r.error);
+    showRules(r.rules);
+    var names = ['Баланс', 'Оплачено до', 'Абонплата', 'Дата списания'];
+    var msg = '✓ ' + names[role] + ': ' + r.text + (r.label ? ' (рядом «' + r.label + '»)' : '');
+    info.textContent = msg;
+    if (r.warning) alert(msg + '\n\nВнимание: ' + r.warning); else toast(msg, 3500);
+  }).catch(fail);
+}
+function closePicker() { pickEl.style.display = 'none'; closeSheet(); frame.src = 'about:blank'; }
+document.getElementById('pickDone').onclick = closePicker;
+document.getElementById('pickBack').onclick = function () {
+  if (pages.length > 1) { pages.pop(); var u = pages.pop(); load(u); } else closePicker();
+};
+
+home();
+</script>
+</body>
+</html>
