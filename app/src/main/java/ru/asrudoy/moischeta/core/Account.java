@@ -28,6 +28,10 @@ public final class Account {
     public int chargeDay;
     /** С какого остатка дней предупреждать. */
     public int warnDays = 5;
+    /** Порядок на экране (меньше — выше). */
+    public int order;
+    /** Цвет шапки карточки: номер в палитре, -1 — автоматически. */
+    public int color = -1;
 
     // ---- состояние ----
     public Double balance;
@@ -52,6 +56,8 @@ public final class Account {
         a.feeManual = feeManual;
         a.chargeDay = chargeDay;
         a.warnDays = warnDays;
+        a.order = order;
+        a.color = color;
         a.balance = balance;
         a.until = until;
         a.untilEstimated = untilEstimated;

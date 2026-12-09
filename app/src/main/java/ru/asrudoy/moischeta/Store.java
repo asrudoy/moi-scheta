@@ -8,6 +8,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import ru.asrudoy.moischeta.core.Account;
@@ -20,7 +21,15 @@ final class Store {
     private static final String KEY = "accounts";
     private final SharedPreferences sp;
 
-    Store(Context c) {
+    private static Store instance;
+
+    /** Один объект на приложение — чтобы обновление и приём кабинетов не затирали изменения друг друга. */
+    static synchronized Store get(Context c) {
+        if (instance == null) instance = new Store(c.getApplicationContext());
+        return instance;
+    }
+
+    private Store(Context c) {
         sp = c.getSharedPreferences("moischeta", Context.MODE_PRIVATE);
     }
 
@@ -31,6 +40,8 @@ final class Store {
             for (int i = 0; i < arr.length(); i++) out.add(fromJson(arr.getJSONObject(i)));
         } catch (JSONException ignored) {
         }
+        Collections.sort(out, (a, b) -> a.order != b.order ? Integer.compare(a.order, b.order)
+                : a.displayName().compareToIgnoreCase(b.displayName()));
         return out;
     }
 
@@ -45,7 +56,7 @@ final class Store {
             for (Account a : list) arr.put(toJson(a));
         } catch (JSONException ignored) {
         }
-        sp.edit().putString(KEY, arr.toString()).apply();
+        sp.edit().putString(KEY, arr.toString()).commit();
     }
 
     /** Добавить или заменить кабинет целиком (настройки + состояние). */
@@ -60,6 +71,17 @@ final class Store {
         }
         if (!found) list.add(a);
         save(list);
+    }
+
+    /** Следующий номер порядка для нового кабинета. */
+    synchronized int nextOrder() {
+        int max = 0;
+        for (Account a : load()) max = Math.max(max, a.order);
+        return max + 1;
+    }
+
+    synchronized void clear() {
+        sp.edit().remove(KEY).commit();
     }
 
     synchronized void remove(String id) {
@@ -85,16 +107,24 @@ final class Store {
 
     // ---------- JSON ----------
 
-    private static JSONObject toJson(Account a) throws JSONException {
+    static JSONObject toJson(Account a) throws JSONException {
+        return toJson(a, false);
+    }
+
+    /** forTransfer — пароль открытым текстом (при передаче весь пакет шифруется кодом). */
+    static JSONObject toJson(Account a, boolean forTransfer) throws JSONException {
         JSONObject o = new JSONObject();
         o.put("id", a.id);
         o.put("name", a.name);
         o.put("url", a.url);
         o.put("login", a.login);
-        o.put("pass", Crypto.encrypt(a.password));
+        if (forTransfer) o.put("password", a.password);
+        else o.put("pass", Crypto.encrypt(a.password));
         o.put("feeManual", a.feeManual);
         o.put("chargeDay", a.chargeDay);
         o.put("warnDays", a.warnDays);
+        o.put("order", a.order);
+        o.put("color", a.color);
         for (int r = 0; r < 4; r++) {
             ValueRule v = a.rule(r);
             if (v != null) o.put("rule" + r, ruleJson(v));
@@ -108,16 +138,18 @@ final class Store {
         return o;
     }
 
-    private static Account fromJson(JSONObject o) {
+    static Account fromJson(JSONObject o) {
         Account a = new Account();
         a.id = o.optString("id", a.id);
         a.name = o.optString("name");
         a.url = o.optString("url");
         a.login = o.optString("login");
-        a.password = Crypto.decrypt(o.optString("pass"));
+        a.password = o.has("password") ? o.optString("password") : Crypto.decrypt(o.optString("pass"));
         a.feeManual = o.optDouble("feeManual", 0);
         a.chargeDay = o.optInt("chargeDay", 0);
         a.warnDays = o.optInt("warnDays", 5);
+        a.order = o.optInt("order", 0);
+        a.color = o.optInt("color", -1);
         for (int r = 0; r < 4; r++) {
             JSONObject j = o.optJSONObject("rule" + r);
             if (j != null) a.setRule(r, rule(j));

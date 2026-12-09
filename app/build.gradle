@@ -10,15 +10,26 @@ android {
         applicationId 'ru.asrudoy.moischeta'
         minSdk 21
         targetSdk 34
-        versionCode 1
-        versionName '0.1'
+        // номер сборки GitHub Actions: каждая следующая версия «новее» предыдущей
+        def runNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+        versionCode 100 + runNumber
+        versionName "0.2.$runNumber"
+    }
+
+    // Постоянный ключ: каждая новая сборка ставится поверх старой, настройки сохраняются.
+    signingConfigs {
+        release {
+            storeFile file('moischeta.keystore')
+            storePassword 'moischeta'
+            keyAlias 'moischeta'
+            keyPassword 'moischeta'
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            // Подписываем отладочным ключом, чтобы APK сразу ставился на устройство
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.release
         }
     }
 

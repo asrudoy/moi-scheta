@@ -58,6 +58,7 @@ final class MiniServer {
         Thread t = new Thread(() -> {
             while (running) {
                 try (Socket s = ss.accept()) {
+                    s.setSoTimeout(1000);
                     serve(s, h);
                 } catch (IOException ignored) {
                 }

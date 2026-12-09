@@ -19,11 +19,15 @@ public final class Fetcher {
     }
 
     private final HttpSession session = new HttpSession();
-    private final String entryUrl, login, password;
+    private final String login, password;
+    private String entryUrl;
+    /** Адрес введён без http:// / https:// — если https не откроется, пробуем http. */
+    private final boolean schemeGuessed;
     private HttpSession.Page home;
 
     public Fetcher(String entryUrl, String login, String password) {
         this.entryUrl = normalizeUrl(entryUrl);
+        this.schemeGuessed = entryUrl != null && !entryUrl.trim().matches("(?i)^https?://.*");
         this.login = login == null ? "" : login;
         this.password = password == null ? "" : password;
     }
@@ -44,7 +48,15 @@ public final class Fetcher {
     /** Открыть кабинет (стартовая страница после входа). */
     public HttpSession.Page openEntry() throws FetchException {
         try {
-            HttpSession.Page p = session.get(entryUrl);
+            HttpSession.Page p;
+            try {
+                p = session.get(entryUrl);
+            } catch (IOException e) {
+                if (!schemeGuessed || e instanceof UnknownHostException
+                        || e instanceof HttpSession.HttpStatusException) throw e;
+                entryUrl = "http://" + entryUrl.substring("https://".length());
+                p = session.get(entryUrl);
+            }
             if (LoginForm.find(p.doc) != null) p = login(p);
             home = p;
             return p;

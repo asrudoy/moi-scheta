@@ -13,7 +13,6 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import ru.asrudoy.moischeta.core.Account;
-import ru.asrudoy.moischeta.core.Fetcher;
 import ru.asrudoy.moischeta.core.ValueRule;
 
 /** Добавление и изменение кабинета. */
@@ -26,17 +25,22 @@ public class AccountActivity extends Activity {
 
     private Store store;
     private boolean isNew;
-    private EditText name, url, login, password, fee, chargeDay;
+    private EditText name, url, login, password, fee, chargeDay, order;
+    private Button colorBtn;
+    private boolean passwordShown;
     private TextView rules;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        store = new Store(this);
+        store = Store.get(this);
         String id = getIntent().getStringExtra(EXTRA_ID);
         Account existing = id == null ? null : store.get(id);
         isNew = existing == null;
-        if (state == null || draft == null) draft = isNew ? new Account() : existing;
+        if (state == null || draft == null) {
+            draft = isNew ? new Account() : existing;
+            if (isNew) draft.order = store.nextOrder();
+        }
 
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(Ui.BG);
@@ -54,10 +58,36 @@ public class AccountActivity extends Activity {
         col.addView(Ui.bold(Ui.text(this, isNew ? "Новый кабинет" : "Кабинет", 24, Ui.TEXT)));
 
         name = addField(col, "Название", "например, Интернет дома", Ui.TYPE_TEXT, draft.name);
-        url = addField(col, "Адрес личного кабинета", "stat.provider.ru", Ui.TYPE_URL, draft.url);
+        url = addField(col, "Адрес личного кабинета", "stat.provider.ru или http://…", Ui.TYPE_URL, draft.url);
+        col.addView(Ui.text(this, "Без http:// приложение сначала пробует https://, затем http://", 13, Ui.MUTED),
+                Ui.lp(-2, -2, Ui.px(this, 4)));
         login = addField(col, "Логин", "", Ui.TYPE_TEXT, draft.login);
         password = addField(col, "Пароль", isNew || draft.password.isEmpty() ? ""
                 : "сохранён — оставьте пустым, чтобы не менять", Ui.TYPE_PASSWORD, "");
+        // «глазик»: показать вводимый пароль (сохранённый не показывается никогда)
+        col.removeView(password);
+        LinearLayout pwRow = Ui.row(this);
+        pwRow.addView(password, new LinearLayout.LayoutParams(0, -2, 1));
+        Button eye = Ui.button(this, "Показать");
+        eye.setOnClickListener(v -> {
+            passwordShown = !passwordShown;
+            int sel = password.getSelectionEnd();
+            password.setInputType(passwordShown ? Ui.TYPE_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                    : Ui.TYPE_PASSWORD);
+            password.setSelection(Math.max(0, Math.min(sel, password.length())));
+            eye.setText(passwordShown ? "Скрыть" : "Показать");
+        });
+        LinearLayout.LayoutParams eyeLp = new LinearLayout.LayoutParams(-2, -2);
+        eyeLp.leftMargin = Ui.px(this, 8);
+        pwRow.addView(eye, eyeLp);
+        col.addView(pwRow, Ui.lp(-1, -2, Ui.px(this, 4)));
+
+        colorBtn = Ui.button(this, "");
+        colorBtn.setOnClickListener(v -> chooseColor());
+        col.addView(Ui.text(this, "Цвет шапки карточки", 15, Ui.MUTED), Ui.lp(-2, -2, Ui.px(this, 16)));
+        col.addView(colorBtn, Ui.lp(-1, -2, Ui.px(this, 4)));
+        showColor();
+        order = addField(col, "Порядок на экране (меньше — выше)", "1", Ui.TYPE_NUMBER, String.valueOf(draft.order));
 
         Button pick = Ui.button(this, "Войти и показать, где баланс");
         pick.setOnClickListener(v -> openPicker());
@@ -112,11 +142,36 @@ public class AccountActivity extends Activity {
         return e;
     }
 
+    private void chooseColor() {
+        String[] items = new String[Ui.PALETTE_NAMES.length + 1];
+        items[0] = "Автоматически";
+        System.arraycopy(Ui.PALETTE_NAMES, 0, items, 1, Ui.PALETTE_NAMES.length);
+        new AlertDialog.Builder(this)
+                .setTitle("Цвет шапки")
+                .setItems(items, (d, w) -> {
+                    draft.color = w - 1;
+                    showColor();
+                })
+                .show();
+    }
+
+    private void showColor() {
+        String n = draft.color >= 0 && draft.color < Ui.PALETTE_NAMES.length ? Ui.PALETTE_NAMES[draft.color] : "Автоматически";
+        colorBtn.setText(n);
+        int c = Ui.headerColor(draft);
+        colorBtn.setBackground(Ui.focusable(this, c, c, 10));
+    }
+
     /** Перенести введённое в черновик. */
     private void collect() {
         draft.name = name.getText().toString().trim();
-        String u = url.getText().toString().trim();
-        draft.url = u.isEmpty() ? "" : Fetcher.normalizeUrl(u);
+        draft.url = url.getText().toString().trim();
+        try {
+            String o = order.getText().toString().trim();
+            draft.order = o.isEmpty() ? 0 : Integer.parseInt(o);
+        } catch (NumberFormatException e) {
+            draft.order = 0;
+        }
         draft.login = login.getText().toString().trim();
         String pw = password.getText().toString();
         if (!pw.isEmpty()) draft.password = pw;

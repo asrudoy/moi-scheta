@@ -1,6 +1,7 @@
 package ru.asrudoy.moischeta;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
@@ -13,6 +14,7 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.HashSet;
 import java.util.List;
@@ -41,7 +43,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        store = new Store(this);
+        store = Store.get(this);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -60,6 +62,11 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-2, -2);
         alp.leftMargin = Ui.px(this, 10);
         top.addView(add, alp);
+        Button more = Ui.button(this, "Ещё…");
+        more.setOnClickListener(v -> showMenu());
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-2, -2);
+        mlp.leftMargin = Ui.px(this, 10);
+        top.addView(more, mlp);
         root.addView(top);
 
         ScrollView scroll = new ScrollView(this);
@@ -84,6 +91,38 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         super.onDestroy();
         pool.shutdownNow();
+    }
+
+    private void showMenu() {
+        String[] items = {"Передать кабинеты на другое устройство", "Получить кабинеты с другого устройства",
+                "Удалить все кабинеты"};
+        new AlertDialog.Builder(this)
+                .setItems(items, (d, w) -> {
+                    if (w == 0 || w == 1) {
+                        Intent i = new Intent(this, TransferActivity.class);
+                        i.putExtra(TransferActivity.EXTRA_MODE, w == 0 ? TransferActivity.MODE_SEND : TransferActivity.MODE_RECEIVE);
+                        startActivity(i);
+                    } else {
+                        confirmClear();
+                    }
+                })
+                .show();
+    }
+
+    private void confirmClear() {
+        int n = store.load().size();
+        if (n == 0) {
+            Toast.makeText(this, "Кабинетов нет", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setMessage("Удалить все кабинеты (" + n + ") с этого устройства вместе с паролями? Отменить это нельзя.")
+                .setPositiveButton("Удалить всё", (d, w) -> {
+                    store.clear();
+                    render();
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
     }
 
     private void refreshAll(boolean force) {
@@ -114,7 +153,9 @@ public class MainActivity extends Activity {
 
         if (accounts.isEmpty()) {
             TextView t = Ui.text(this, "Кабинетов пока нет.\n\nНажмите «+ Добавить», введите адрес личного кабинета, "
-                    + "логин и пароль, а затем покажите, где на странице баланс.", 18, Ui.MUTED);
+                    + "логин и пароль, а затем покажите, где на странице баланс.\n\n"
+                    + "Или перенесите готовые кабинеты с телефона: «Ещё…» → «Получить кабинеты с другого устройства».",
+                    18, Ui.MUTED);
             t.setGravity(Gravity.CENTER);
             t.setPadding(0, Ui.px(this, 48), 0, 0);
             list.addView(t);
@@ -149,8 +190,8 @@ public class MainActivity extends Activity {
     private View card(Account a, SimpleDate today) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        int p = Ui.px(this, 16);
-        c.setPadding(p, p, p, p);
+        int ring = Ui.px(this, 3); // место для рамки фокуса
+        c.setPadding(ring, ring, ring, ring);
         c.setFocusable(true);
         c.setClickable(true);
         c.setTag(a.id);
@@ -162,7 +203,22 @@ public class MainActivity extends Activity {
             startActivity(i);
         });
 
-        c.addView(Ui.text(this, a.displayName(), 18, Ui.TEXT));
+        // шапка с названием
+        TextView head = Ui.bold(Ui.text(this, a.displayName(), 20, 0xFFFFFFFF));
+        int hp = Ui.px(this, 14);
+        head.setPadding(hp, Ui.px(this, 9), hp, Ui.px(this, 9));
+        head.setSingleLine(true);
+        head.setEllipsize(TextUtils.TruncateAt.END);
+        head.setBackground(Ui.topRounded(this, Ui.headerColor(a), 12));
+        c.addView(head, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        int p = Ui.px(this, 14);
+        body.setPadding(p, Ui.px(this, 8), p, p);
+        c.addView(body, new LinearLayout.LayoutParams(-1, -2));
+        View card = c;
+        c = body;
 
         String big = a.balance != null ? Ui.money(a.balance) : a.hasRules() ? "—" : "не настроено";
         TextView bal = Ui.bold(Ui.text(this, big, a.balance != null ? 40 : 26, Ui.TEXT));
@@ -189,6 +245,6 @@ public class MainActivity extends Activity {
             st.setEllipsize(TextUtils.TruncateAt.END);
             c.addView(st, Ui.lp(-2, -2, Ui.px(this, 8)));
         }
-        return c;
+        return card;
     }
 }

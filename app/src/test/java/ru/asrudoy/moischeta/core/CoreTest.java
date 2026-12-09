@@ -205,6 +205,19 @@ public class CoreTest {
     }
 
     @Test
+    public void addressWithoutSchemeFallsBackToHttp() throws Exception {
+        String noScheme = base.replace("http://", "") + "/mega/";
+        HttpSession.Page home = new Fetcher(noScheme, "user", "secret").openEntry();
+        assertTrue(home.url, home.url.startsWith("http://") && home.url.endsWith("/mega/inc/main.php"));
+        // явно указанный https не подменяется на http
+        try {
+            new Fetcher("https://" + noScheme, "user", "secret").openEntry();
+            fail();
+        } catch (Fetcher.FetchException expected) {
+        }
+    }
+
+    @Test
     public void wrongPasswordKeepsOldValues() {
         Account a = new Account();
         a.url = base + "/alc/";
