@@ -57,9 +57,17 @@ final class MiniServer {
         ss = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
         Thread t = new Thread(() -> {
             while (running) {
-                try (Socket s = ss.accept()) {
-                    s.setSoTimeout(1000);
-                    serve(s, h);
+                try {
+                    Socket s = ss.accept();
+                    Thread w = new Thread(() -> {
+                        try (Socket c = s) {
+                            c.setSoTimeout(1000);
+                            serve(c, h);
+                        } catch (IOException ignored) {
+                        }
+                    });
+                    w.setDaemon(true);
+                    w.start();
                 } catch (IOException ignored) {
                 }
             }
