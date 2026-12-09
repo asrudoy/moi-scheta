@@ -57,7 +57,8 @@ public class AccountActivity extends Activity {
 
         col.addView(Ui.bold(Ui.text(this, isNew ? "Новый кабинет" : "Кабинет", 24, Ui.TEXT)));
 
-        name = addField(col, "Название", "например, Интернет дома", Ui.TYPE_TEXT, draft.name);
+        // ---- 1. Вход в кабинет ----
+        col.addView(section("Вход в кабинет"), Ui.lp(-1, -2, Ui.px(this, 16)));
         url = addField(col, "Адрес личного кабинета", "stat.provider.ru или http://…", Ui.TYPE_URL, draft.url);
         col.addView(Ui.text(this, "Без http:// приложение сначала пробует https://, затем http://", 13, Ui.MUTED),
                 Ui.lp(-2, -2, Ui.px(this, 4)));
@@ -82,13 +83,6 @@ public class AccountActivity extends Activity {
         pwRow.addView(eye, eyeLp);
         col.addView(pwRow, Ui.lp(-1, -2, Ui.px(this, 4)));
 
-        colorBtn = Ui.button(this, "");
-        colorBtn.setOnClickListener(v -> chooseColor());
-        col.addView(Ui.text(this, "Цвет шапки карточки", 15, Ui.MUTED), Ui.lp(-2, -2, Ui.px(this, 16)));
-        col.addView(colorBtn, Ui.lp(-1, -2, Ui.px(this, 4)));
-        showColor();
-        order = addField(col, "Порядок на экране (меньше — выше)", "1", Ui.TYPE_NUMBER, String.valueOf(draft.order));
-        warn = addField(col, "Предупреждать, когда осталось дней", "5", Ui.TYPE_NUMBER, String.valueOf(draft.warnDays));
 
         Button pick = Ui.button(this, "Войти и показать, где баланс");
         pick.setOnClickListener(v -> openPicker());
@@ -104,9 +98,24 @@ public class AccountActivity extends Activity {
         });
         col.addView(reset, Ui.lp(-2, -2, Ui.px(this, 8)));
 
-        TextView est = Ui.text(this, "Если на сайте нет даты «оплачено до», срок можно посчитать по абонплате. "
+        // ---- 2. Карточка ----
+        col.addView(divider(), Ui.lp(-1, Ui.px(this, 1), Ui.px(this, 28)));
+        col.addView(section("Карточка на экране"), Ui.lp(-1, -2, Ui.px(this, 20)));
+        name = addField(col, "Название", "например, Интернет дома", Ui.TYPE_TEXT, draft.name);
+        colorBtn = Ui.button(this, "");
+        colorBtn.setOnClickListener(v -> chooseColor());
+        col.addView(Ui.text(this, "Цвет шапки карточки", 15, Ui.MUTED), Ui.lp(-2, -2, Ui.px(this, 16)));
+        col.addView(colorBtn, Ui.lp(-1, -2, Ui.px(this, 4)));
+        showColor();
+        order = addField(col, "Порядок на экране (меньше — выше)", "1", Ui.TYPE_NUMBER, String.valueOf(draft.order));
+        warn = addField(col, "Предупреждать, когда осталось дней", "5", Ui.TYPE_NUMBER, String.valueOf(draft.warnDays));
+
+        // ---- 3. Расчёт срока ----
+        col.addView(divider(), Ui.lp(-1, Ui.px(this, 1), Ui.px(this, 28)));
+        col.addView(section("Расчёт срока"), Ui.lp(-1, -2, Ui.px(this, 20)));
+        TextView est = Ui.text(this, "Нужно, только если на сайте нет даты «оплачено до»: срок посчитается по абонплате. "
                 + "Её и дату списания можно выбрать на странице или ввести здесь:", 15, Ui.MUTED);
-        col.addView(est, Ui.lp(-1, -2, Ui.px(this, 24)));
+        col.addView(est, Ui.lp(-1, -2, Ui.px(this, 6)));
         fee = addField(col, "Абонплата в месяц, ₽", "например, 711", Ui.TYPE_DECIMAL,
                 draft.feeManual > 0 ? Ui.number(draft.feeManual) : "");
         chargeDay = addField(col, "День списания (число месяца)", "1–31", Ui.TYPE_NUMBER,
@@ -133,6 +142,16 @@ public class AccountActivity extends Activity {
     protected void onResume() {
         super.onResume();
         showRules();
+    }
+
+    private TextView section(String title) {
+        return Ui.bold(Ui.text(this, title, 19, Ui.ACCENT));
+    }
+
+    private android.view.View divider() {
+        android.view.View v = new android.view.View(this);
+        v.setBackgroundColor(0xFF2A3546);
+        return v;
     }
 
     private EditText addField(LinearLayout col, String label, String hint, int type, String value) {

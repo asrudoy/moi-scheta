@@ -88,7 +88,9 @@ final class Cards {
         // пустые места в последнем ряду, чтобы карточки были одной ширины
         if (row != null) {
             for (int k = accounts.size() % cols; k > 0 && k < cols; k++) {
-                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, 1, 1);
+                // высота MATCH_PARENT, как у карточек: иначе LinearLayout берёт высоту ряда по пустышке
+                // и одиночная карточка сжимается в полоску
+                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, -1, 1);
                 sp.leftMargin = gap;
                 row.addView(new View(ctx), sp);
             }

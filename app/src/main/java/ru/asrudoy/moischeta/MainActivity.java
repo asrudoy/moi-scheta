@@ -57,23 +57,40 @@ public class MainActivity extends Activity {
         int p = Ui.px(this, 16);
         root.setPadding(p, p, p, 0);
 
-        header = new Header(this, wide(), 1f); // на телефоне часы и так есть
-        header.view.setPadding(0, 0, 0, Ui.px(this, 12));
+        boolean wide = wide();
+        // на телефоне часы и погода мельче, на ТВ и в горизонтальном положении — крупно
+        header = new Header(this, true, wide ? 1f : 0.6f);
+        header.view.setPadding(0, 0, 0, Ui.px(this, wide ? 12 : 8));
         root.addView(header.view);
 
-        LinearLayout top = Ui.row(this);
-        TextView title = Ui.bold(Ui.text(this, getString(R.string.app_name), 26, Ui.TEXT));
-        top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView title = Ui.bold(Ui.text(this, getString(R.string.app_name), wide ? 26 : 22, Ui.TEXT));
         refreshBtn = Ui.button(this, "Обновить");
         refreshBtn.setOnClickListener(v -> Refresher.refresh(this, 0));
-        top.addView(refreshBtn);
         Button add = Ui.button(this, "+ Добавить");
         add.setOnClickListener(v -> startActivity(new Intent(this, AccountActivity.class)));
-        top.addView(add, gapLeft());
         Button more = Ui.button(this, "Ещё…");
         more.setOnClickListener(v -> showMenu());
-        top.addView(more, gapLeft());
-        root.addView(top);
+        if (wide) {
+            // всё в одну строку
+            LinearLayout top = Ui.row(this);
+            top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+            top.addView(refreshBtn);
+            top.addView(add, gapLeft());
+            top.addView(more, gapLeft());
+            root.addView(top);
+        } else {
+            // узкий экран: название отдельной строкой, кнопки под ним поровну
+            root.addView(title);
+            LinearLayout buttons = Ui.row(this);
+            buttons.addView(refreshBtn, new LinearLayout.LayoutParams(0, -2, 1));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            lp.leftMargin = Ui.px(this, 8);
+            buttons.addView(add, lp);
+            LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, -2, 1);
+            lp2.leftMargin = Ui.px(this, 8);
+            buttons.addView(more, lp2);
+            root.addView(buttons, Ui.lp(-1, -2, Ui.px(this, 8)));
+        }
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);

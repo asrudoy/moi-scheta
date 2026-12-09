@@ -37,6 +37,8 @@
   .sw.sel { border-color:var(--accent); }
   .sw.auto { background:#263040; font-size:12px; width:auto; padding:0 10px; }
   .rules div { margin:3px 0; }
+  h2.sec { font-size:18px; color:var(--accent); margin:18px 0 0; }
+  hr { border:0; border-top:1px solid #2a3546; margin:26px 0 0; }
   .city { display:block; width:100%; text-align:left; margin-top:6px; background:var(--field); }
   #pick { position:fixed; inset:0; background:var(--bg); display:none; flex-direction:column; z-index:10; }
   #pick .bar { padding:8px; display:flex; gap:8px; align-items:center; border-bottom:1px solid #222c38; }
@@ -146,21 +148,23 @@ function renderEdit() {
   var sw = '<button class="sw auto' + (a.color < 0 ? ' sel' : '') + '" onclick="setColor(-1)">Авто</button>';
   S.palette.forEach(function (c, i) { sw += '<button class="sw' + (a.color === i ? ' sel' : '') + '" title="' + esc(c.name) + '" style="background:' + c.hex + '" onclick="setColor(' + i + ')"></button>'; });
   app.innerHTML =
-      '<label>Название</label><input id="f_name" value="' + esc(a.name) + '" placeholder="например, Интернет дома">'
+      '<h2 class="sec">Вход в кабинет</h2>'
     + '<label>Адрес личного кабинета</label><input id="f_url" value="' + esc(a.url) + '" placeholder="stat.provider.ru или http://…" autocapitalize="off" autocorrect="off" inputmode="url">'
     + '<div class="hint">Без http:// сначала пробуется https://, затем http://</div>'
     + '<label>Логин</label><input id="f_login" value="' + esc(a.login) + '" autocapitalize="off" autocorrect="off">'
     + '<label>Пароль</label><div class="row"><input id="f_password" type="password" placeholder="' + (a.hasPassword ? 'сохранён — оставьте пустым, чтобы не менять' : '') + '">'
     + '<button onclick="togglePw(this)">Показать</button></div>'
-    + '<label>Цвет шапки</label><div class="swatches">' + sw + '</div>'
-    + '<label>Порядок на экране (меньше — выше)</label><input id="f_order" type="number" value="' + a.order + '">'
-    + '<label>Предупреждать, когда осталось дней</label><input id="f_warn" type="number" value="' + a.warnDays + '">'
     + '<button class="primary wide" style="margin-top:20px" onclick="openPicker()">Войти и показать, где баланс</button>'
     + '<div class="rules" id="rules" style="margin-top:12px"></div>'
     + '<button class="wide" onclick="resetRules()">Сбросить выбранные значения</button>'
-    + '<div class="section"><div class="muted" style="font-size:14px">Если на сайте нет даты «оплачено до», срок посчитается по абонплате. Её и дату списания можно выбрать на странице или ввести здесь:</div>'
+    + '<hr><h2 class="sec">Карточка на экране</h2>'
+    + '<label>Название</label><input id="f_name" value="' + esc(a.name) + '" placeholder="например, Интернет дома">'
+    + '<label>Цвет шапки</label><div class="swatches">' + sw + '</div>'
+    + '<label>Порядок на экране (меньше — выше)</label><input id="f_order" type="number" value="' + a.order + '">'
+    + '<label>Предупреждать, когда осталось дней</label><input id="f_warn" type="number" value="' + a.warnDays + '">'
+    + '<hr><h2 class="sec">Расчёт срока</h2><div class="muted" style="font-size:14px">Нужно, только если на сайте нет даты «оплачено до»: срок посчитается по абонплате. Её и дату списания можно выбрать на странице или ввести здесь:</div>'
     + '<label>Абонплата в месяц, ₽</label><input id="f_fee" inputmode="decimal" value="' + (a.feeManual > 0 ? a.feeManual : '') + '">'
-    + '<label>День списания (число месяца)</label><input id="f_day" type="number" value="' + (a.chargeDay > 0 ? a.chargeDay : '') + '"></div>'
+    + '<label>День списания (число месяца)</label><input id="f_day" type="number" value="' + (a.chargeDay > 0 ? a.chargeDay : '') + '">'
     + '<div class="row" style="margin-top:20px"><button class="primary" style="flex:1" onclick="saveAcc()">Сохранить</button>'
     + (E.isNew ? '' : '<button class="danger" onclick="delAcc()">Удалить</button>') + '</div>';
   showRules(a.rules);
