@@ -75,6 +75,10 @@ public final class WebServer {
             while (running) {
                 try {
                     Socket c = socket.accept();
+                    if (!running) {
+                        c.close();
+                        break;
+                    }
                     Thread w = new Thread(() -> serve(c), "web-conn");
                     w.setDaemon(true);
                     w.start();

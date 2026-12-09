@@ -138,6 +138,7 @@ public final class Transfer {
         private void loop() {
             while (running) {
                 try (Socket s = socket.accept()) {
+                    if (!running) break; // подключение пришло в момент остановки — не обслуживаем
                     s.setSoTimeout(15000);
                     handle(s);
                 } catch (IOException ignored) {
