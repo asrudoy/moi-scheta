@@ -154,6 +154,7 @@ function renderEdit() {
     + '<button onclick="togglePw(this)">Показать</button></div>'
     + '<label>Цвет шапки</label><div class="swatches">' + sw + '</div>'
     + '<label>Порядок на экране (меньше — выше)</label><input id="f_order" type="number" value="' + a.order + '">'
+    + '<label>Предупреждать, когда осталось дней</label><input id="f_warn" type="number" value="' + a.warnDays + '">'
     + '<button class="primary wide" style="margin-top:20px" onclick="openPicker()">Войти и показать, где баланс</button>'
     + '<div class="rules" id="rules" style="margin-top:12px"></div>'
     + '<button class="wide" onclick="resetRules()">Сбросить выбранные значения</button>'
@@ -172,9 +173,10 @@ function collect() {
   var a = E.account;
   a.name = val('f_name'); a.url = val('f_url'); a.login = val('f_login');
   a.order = parseInt(val('f_order'), 10) || 0;
+  a.warnDays = parseInt(val('f_warn'), 10) || 5;
   a.feeManual = parseFloat(val('f_fee').replace(',', '.').replace(/\s/g, '')) || 0;
   a.chargeDay = parseInt(val('f_day'), 10) || 0;
-  return {name: a.name, url: a.url, login: a.login, password: val('f_password'), color: a.color, order: a.order, feeManual: a.feeManual, chargeDay: a.chargeDay};
+  return {name: a.name, url: a.url, login: a.login, password: val('f_password'), color: a.color, order: a.order, warnDays: a.warnDays, feeManual: a.feeManual, chargeDay: a.chargeDay};
 }
 function showRules(rules) {
   E.account.rules = rules;

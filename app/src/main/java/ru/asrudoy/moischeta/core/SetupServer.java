@@ -168,6 +168,7 @@ public final class SetupServer {
         o.put("color", (double) a.color);
         o.put("colorHex", Palette.hex(Palette.rgb(a)));
         o.put("order", (double) a.order);
+        o.put("warnDays", (double) a.warnDays);
         o.put("feeManual", a.feeManual);
         o.put("chargeDay", (double) a.chargeDay);
         o.put("rules", rulesJson(a));
@@ -263,6 +264,8 @@ public final class SetupServer {
         if (!pw.isEmpty()) a.password = pw;
         a.color = (int) Json.num(f, "color", a.color);
         a.order = (int) Json.num(f, "order", a.order);
+        int warn = (int) Json.num(f, "warnDays", a.warnDays);
+        a.warnDays = Math.max(1, Math.min(60, warn));
         double fee = Json.num(f, "feeManual", 0);
         a.feeManual = fee > 0 ? fee : 0;
         int day = (int) Json.num(f, "chargeDay", 0);

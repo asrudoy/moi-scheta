@@ -25,7 +25,7 @@ public class AccountActivity extends Activity {
 
     private Store store;
     private boolean isNew;
-    private EditText name, url, login, password, fee, chargeDay, order;
+    private EditText name, url, login, password, fee, chargeDay, order, warn;
     private Button colorBtn;
     private boolean passwordShown;
     private TextView rules;
@@ -88,6 +88,7 @@ public class AccountActivity extends Activity {
         col.addView(colorBtn, Ui.lp(-1, -2, Ui.px(this, 4)));
         showColor();
         order = addField(col, "Порядок на экране (меньше — выше)", "1", Ui.TYPE_NUMBER, String.valueOf(draft.order));
+        warn = addField(col, "Предупреждать, когда осталось дней", "5", Ui.TYPE_NUMBER, String.valueOf(draft.warnDays));
 
         Button pick = Ui.button(this, "Войти и показать, где баланс");
         pick.setOnClickListener(v -> openPicker());
@@ -166,6 +167,13 @@ public class AccountActivity extends Activity {
     private void collect() {
         draft.name = name.getText().toString().trim();
         draft.url = url.getText().toString().trim();
+        try {
+            String wd = warn.getText().toString().trim();
+            int v = wd.isEmpty() ? 5 : Integer.parseInt(wd);
+            draft.warnDays = Math.max(1, Math.min(60, v));
+        } catch (NumberFormatException e) {
+            draft.warnDays = 5;
+        }
         try {
             String o = order.getText().toString().trim();
             draft.order = o.isEmpty() ? 0 : Integer.parseInt(o);

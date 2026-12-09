@@ -84,6 +84,7 @@ public class MainActivity extends Activity {
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
         setContentView(root);
+        UpdateJob.schedule(this);
     }
 
     private LinearLayout.LayoutParams gapLeft() {
@@ -104,6 +105,112 @@ public class MainActivity extends Activity {
         render();
         Refresher.refresh(this, AUTO_REFRESH_MS);
         main.post(tick);
+        askNotificationsOnce();
+    }
+
+    // ---------- уведомления ----------
+
+    private static final String[] AGGRESSIVE = {"xiaomi", "redmi", "poco", "huawei", "honor", "oppo", "realme",
+            "vivo", "oneplus", "meizu", "tecno", "infinix", "itel", "asus", "samsung"};
+
+    private android.content.SharedPreferences flags() {
+        return getSharedPreferences("flags", MODE_PRIVATE);
+    }
+
+    /** На телефоне, когда появился первый кабинет: один раз спросить разрешение и подсказать про батарею. */
+    private void askNotificationsOnce() {
+        if (Notifier.isTv(this) || store.load().isEmpty()) return;
+        if (android.os.Build.VERSION.SDK_INT >= 33 && !Notifier.permitted(this) && !flags().getBoolean("asked_perm", false)) {
+            flags().edit().putBoolean("asked_perm", true).apply();
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+            return;
+        }
+        if (!flags().getBoolean("battery_hint", false) && Notifier.enabled(this) && needsBatteryHint()) {
+            flags().edit().putBoolean("battery_hint", true).apply();
+            batteryHint();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(code, perms, results);
+        if (!Notifier.permitted(this)) {
+            Toast.makeText(this, "Без разрешения уведомления о балансе не придут. Включить можно в «Ещё…» → «Уведомления…»",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private static boolean needsBatteryHint() {
+        String m = (android.os.Build.MANUFACTURER + " " + android.os.Build.BRAND).toLowerCase(java.util.Locale.ROOT);
+        for (String a : AGGRESSIVE) if (m.contains(a)) return true;
+        return false;
+    }
+
+    private void batteryHint() {
+        new AlertDialog.Builder(this)
+                .setTitle("Проверка в фоне")
+                .setMessage("Раз в день приложение само проверяет баланс и присылает уведомление, когда деньги заканчиваются.\n\n"
+                        + "Телефоны " + android.os.Build.MANUFACTURER + " часто выключают такие проверки ради экономии батареи. "
+                        + "Чтобы уведомления приходили, откройте: Батарея (или Контроль активности) → «Без ограничений».")
+                .setPositiveButton("Открыть настройки", (d, w) -> openAppSettings())
+                .setNegativeButton("Позже", null)
+                .show();
+    }
+
+    private void openAppSettings() {
+        try {
+            startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:" + getPackageName())));
+        } catch (RuntimeException e) {
+            Toast.makeText(this, "Откройте настройки приложения «Мои счета» вручную", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void notificationsMenu() {
+        boolean on = Notifier.enabled(this);
+        String[] items = {
+                (on ? "● " : "○ ") + "Уведомления включены",
+                (!on ? "● " : "○ ") + "Уведомления выключены",
+                "Показать пример уведомления",
+                "Батарея: разрешить работу в фоне…",
+                "Проверить кабинеты сейчас"};
+        new AlertDialog.Builder(this)
+                .setTitle("Уведомления")
+                .setItems(items, (d, w) -> {
+                    switch (w) {
+                        case 0:
+                        case 1:
+                            Notifier.setEnabled(this, w == 0);
+                            if (w == 0 && android.os.Build.VERSION.SDK_INT >= 33 && !Notifier.permitted(this)) {
+                                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+                            }
+                            break;
+                        case 2:
+                            if (!Notifier.permitted(this)) {
+                                if (android.os.Build.VERSION.SDK_INT >= 33) {
+                                    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+                                }
+                                break;
+                            }
+                            Notifier.show(this, 999, "Пример: Интернет дома — осталось 3 дня",
+                                    "Баланс 120 ₽, оплачено до " + ru.asrudoy.moischeta.core.SimpleDate.today().plusDays(3).format());
+                            break;
+                        case 3:
+                            batteryHint();
+                            break;
+                        default:
+                            Toast.makeText(this, "Проверяю кабинеты…", Toast.LENGTH_SHORT).show();
+                            Runnable[] once = new Runnable[1];
+                            once[0] = () -> {
+                                if (Refresher.anyRunning()) return;
+                                Refresher.unlisten(once[0]);
+                                Notifier.checkAll(this);
+                            };
+                            Refresher.listen(once[0]);
+                            Refresher.refresh(this, 0);
+                    }
+                })
+                .show();
     }
 
     @Override
@@ -181,7 +288,7 @@ public class MainActivity extends Activity {
     private void showMenu() {
         String[] items = {"Заставка…", "Настроить с телефона (QR-код)", "Погода: выбрать город",
                 "Передать кабинеты на другое устройство", "Получить кабинеты с другого устройства",
-                "Удалить все кабинеты"};
+                "Уведомления…", "Удалить все кабинеты"};
         new AlertDialog.Builder(this)
                 .setItems(items, (d, w) -> {
                     switch (w) {
@@ -199,6 +306,9 @@ public class MainActivity extends Activity {
                             Intent i = new Intent(this, TransferActivity.class);
                             i.putExtra(TransferActivity.EXTRA_MODE, w == 3 ? TransferActivity.MODE_SEND : TransferActivity.MODE_RECEIVE);
                             startActivity(i);
+                            break;
+                        case 5:
+                            notificationsMenu();
                             break;
                         default:
                             confirmClear();
