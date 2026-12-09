@@ -37,6 +37,15 @@ final class Prefs {
         e.remove("fc_at").commit(); // прогноз для старого города больше не нужен
     }
 
+    /** Через сколько минут бездействия включать заставку в приложении (0 — не включать). */
+    int saverMinutes(boolean tvDefault) {
+        return sp.getInt("saver_min", tvDefault ? 10 : 0);
+    }
+
+    void setSaverMinutes(int m) {
+        sp.edit().putInt("saver_min", m).apply();
+    }
+
     Weather.Forecast forecast() {
         long at = sp.getLong("fc_at", 0);
         if (at == 0) return null;
