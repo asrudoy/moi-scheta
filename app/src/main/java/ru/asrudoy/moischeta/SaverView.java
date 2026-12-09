@@ -86,11 +86,10 @@ final class SaverView extends FrameLayout {
         if (running) return;
         running = true;
         Refresher.listen(onChange);
-        renderCards();
         main.post(tick);
         main.post(refresh);
         main.postDelayed(drift, DRIFT_MS);
-        post(() -> moveSomewhere(false));
+        post(this::renderCards);
     }
 
     void stop() {
@@ -102,24 +101,81 @@ final class SaverView extends FrameLayout {
     }
 
     private void renderCards() {
-        cards.removeAllViews();
         List<Account> list = Store.get(getContext()).load();
+        if (getWidth() == 0 || getHeight() == 0) {
+            post(this::renderCards); // ещё нет размеров экрана
+            return;
+        }
         if (list.isEmpty()) {
+            cards.removeAllViews();
             TextView t = Ui.text(getContext(), "Кабинеты не настроены", 20 * scale, Ui.MUTED);
             t.setGravity(Gravity.CENTER);
             cards.addView(t);
+            fit();
             return;
         }
-        int cols = !wide ? 1 : list.size() <= 2 ? list.size() : list.size() == 4 ? 2 : 3;
-        // в три колонки — чуть мельче, чтобы суммы помещались
-        Cards.grid(getContext(), cards, list, cols, true, cols >= 3 ? scale * 0.76f : scale, null);
-        post(() -> moveSomewhere(false)); // размер мог измениться — не вылезать за край
+        // Пробуем разное число колонок и берём то, при котором всё помещается крупнее всего.
+        int n = list.size();
+        int maxCols = !wide ? Math.min(2, n) : Math.min(4, n);
+        int bestCols = 1;
+        float bestScale = -1;
+        for (int cols = 1; cols <= maxCols; cols++) {
+            if (wide && n > 1 && cols == 1) continue; // на ТВ одна колонка — слишком узко и длинно
+            build(list, cols);
+            float s = fit();
+            if (s > bestScale + 0.02f) {
+                bestScale = s;
+                bestCols = cols;
+            }
+        }
+        build(list, bestCols);
+        fit();
+        moveSomewhere(false);
     }
 
-    /** Случайное положение в пределах свободного места. */
+    private void build(List<Account> list, int cols) {
+        cards.removeAllViews();
+        // в три-четыре колонки — мельче, чтобы суммы помещались в ширину карточки
+        float s = cols >= 4 ? scale * 0.62f : cols == 3 ? scale * 0.76f : scale;
+        Cards.grid(getContext(), cards, list, cols, true, s, null);
+    }
+
+    /**
+     * Уменьшить всё содержимое (часы + карточки), если оно не помещается на экран. Возвращает масштаб.
+     * Содержимое измеряется без ограничения по высоте, а затем сжимается целиком, без обрезки.
+     */
+    private float fit() {
+        int w = content.getLayoutParams().width;
+        content.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+        int h = content.getMeasuredHeight();
+        LayoutParams lp = (LayoutParams) content.getLayoutParams();
+        if (lp.height != h) {
+            lp.height = h;
+            content.setLayoutParams(lp);
+        }
+        float s = Math.min(1f, Math.min(getHeight() * 0.94f / Math.max(1, h), getWidth() * 0.96f / Math.max(1, w)));
+        content.setPivotX(w / 2f);
+        content.setPivotY(h / 2f);
+        content.setScaleX(s);
+        content.setScaleY(s);
+        fitScale = s;
+        return s;
+    }
+
+    private float fitScale = 1f;
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (running && w > 0 && h > 0) post(this::renderCards);
+    }
+
+    /** Случайное положение в пределах свободного места (с учётом уменьшения). */
     private void moveSomewhere(boolean animate) {
-        int freeX = Math.max(0, getWidth() - content.getWidth());
-        int freeY = Math.max(0, getHeight() - content.getHeight());
+        LayoutParams lp = (LayoutParams) content.getLayoutParams();
+        int freeX = Math.max(0, (int) (getWidth() - lp.width * fitScale));
+        int freeY = Math.max(0, (int) (getHeight() - Math.max(0, lp.height) * fitScale));
         float x = freeX == 0 ? 0 : (rnd.nextFloat() - 0.5f) * freeX;
         float y = freeY == 0 ? 0 : (rnd.nextFloat() - 0.5f) * freeY;
         if (animate) {

@@ -50,6 +50,7 @@ public class UpdateJob extends JobService {
     public boolean onStartJob(JobParameters params) {
         worker = new Thread(() -> {
             try {
+                new Prefs(this); // применяет настройку округления для текста уведомлений
                 Store store = Store.get(this);
                 long now = System.currentTimeMillis();
                 for (Account a : store.load()) {

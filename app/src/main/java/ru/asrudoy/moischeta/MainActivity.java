@@ -152,7 +152,7 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         super.onRequestPermissionsResult(code, perms, results);
         if (!Notifier.permitted(this)) {
-            Toast.makeText(this, "Без разрешения уведомления о балансе не придут. Включить можно в «Ещё…» → «Уведомления…»",
+            Toast.makeText(this, "Без разрешения уведомления о балансе не придут. Включить можно в «Ещё…» → «Настройки…» → «Уведомления…»",
                     Toast.LENGTH_LONG).show();
         }
     }
@@ -303,32 +303,57 @@ public class MainActivity extends Activity {
     // ---------- меню ----------
 
     private void showMenu() {
-        String[] items = {"Заставка…", "Настроить с телефона (QR-код)", "Погода: выбрать город",
+        String[] items = {"Настройки…", "Настроить с телефона (QR-код)",
                 "Передать кабинеты на другое устройство", "Получить кабинеты с другого устройства",
-                "Уведомления…", "Удалить все кабинеты"};
+                "Удалить все кабинеты"};
         new AlertDialog.Builder(this)
                 .setItems(items, (d, w) -> {
                     switch (w) {
                         case 0:
-                            saverMenu();
+                            settingsMenu();
                             break;
                         case 1:
                             startActivity(new Intent(this, SetupActivity.class));
                             break;
                         case 2:
-                            startActivity(new Intent(this, CityActivity.class));
-                            break;
                         case 3:
-                        case 4:
                             Intent i = new Intent(this, TransferActivity.class);
-                            i.putExtra(TransferActivity.EXTRA_MODE, w == 3 ? TransferActivity.MODE_SEND : TransferActivity.MODE_RECEIVE);
+                            i.putExtra(TransferActivity.EXTRA_MODE, w == 2 ? TransferActivity.MODE_SEND : TransferActivity.MODE_RECEIVE);
                             startActivity(i);
-                            break;
-                        case 5:
-                            notificationsMenu();
                             break;
                         default:
                             confirmClear();
+                    }
+                })
+                .show();
+    }
+
+    /** Настройки показа и работы приложения на этом устройстве. */
+    private void settingsMenu() {
+        boolean round = prefs.roundMoney();
+        String[] items = {
+                (round ? "☑ " : "☐ ") + "Округлять баланс до рублей (1 968 ₽ вместо 1 967,83 ₽)",
+                "Погода: выбрать город…",
+                "Заставка…",
+                "Уведомления…"};
+        new AlertDialog.Builder(this)
+                .setTitle("Настройки")
+                .setItems(items, (d, w) -> {
+                    switch (w) {
+                        case 0:
+                            prefs.setRoundMoney(!round);
+                            render();
+                            Toast.makeText(this, !round ? "Баланс округляется до рублей" : "Баланс показывается с копейками",
+                                    Toast.LENGTH_SHORT).show();
+                            break;
+                        case 1:
+                            startActivity(new Intent(this, CityActivity.class));
+                            break;
+                        case 2:
+                            saverMenu();
+                            break;
+                        default:
+                            notificationsMenu();
                     }
                 })
                 .show();
@@ -372,7 +397,9 @@ public class MainActivity extends Activity {
         }
 
         final View[] first = {null};
-        Cards.grid(this, list, accounts, wide() ? 2 : 1, false, 1f, (card, a) -> {
+        // на широком экране при 5 и более кабинетах — три колонки, чтобы больше помещалось сразу
+        int cols = !wide() ? 1 : accounts.size() >= 5 ? 3 : 2;
+        Cards.grid(this, list, accounts, cols, false, cols == 3 ? 0.85f : 1f, (card, a) -> {
             card.setFocusable(true);
             card.setClickable(true);
             card.setOnClickListener(v -> {

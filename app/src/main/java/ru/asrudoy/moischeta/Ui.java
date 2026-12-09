@@ -18,6 +18,7 @@ import java.util.Date;
 import java.util.Locale;
 
 import ru.asrudoy.moischeta.core.Account;
+import ru.asrudoy.moischeta.core.Money;
 import ru.asrudoy.moischeta.core.Palette;
 import ru.asrudoy.moischeta.core.SimpleDate;
 
@@ -118,9 +119,7 @@ final class Ui {
     // ---------- форматирование ----------
 
     static String money(double v) {
-        boolean whole = Math.abs(v - Math.rint(v)) < 0.005;
-        String s = String.format(new Locale("ru", "RU"), whole ? "%,.0f" : "%,.2f", v);
-        return s.replace(' ', ' ').replace('-', '−') + " ₽";
+        return Money.format(v);
     }
 
     static String number(double v) {

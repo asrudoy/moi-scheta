@@ -80,6 +80,7 @@ function api(path, body) {
 function toast(t, ms) { var el = document.getElementById('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(function () { el.style.display = 'none'; }, ms || 2500); }
 function fail(e) { toast(e.message || String(e), 5000); }
 function money(v) {
+  if (S && S.round) v = v < 0 ? -Math.round(-v) : Math.round(v);
   var whole = Math.abs(v - Math.round(v)) < 0.005;
   var s = Math.abs(v).toFixed(whole ? 0 : 2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   return (v < 0 ? '−' : '') + s + ' ₽';

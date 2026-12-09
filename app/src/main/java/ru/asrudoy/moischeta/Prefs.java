@@ -12,6 +12,7 @@ final class Prefs {
 
     Prefs(Context c) {
         sp = c.getApplicationContext().getSharedPreferences("settings", Context.MODE_PRIVATE);
+        ru.asrudoy.moischeta.core.Money.round = sp.getBoolean("round_money", false);
     }
 
     Weather.City city() {
@@ -44,6 +45,20 @@ final class Prefs {
 
     void setSaverMinutes(int m) {
         sp.edit().putInt("saver_min", m).apply();
+    }
+
+    boolean roundMoney() {
+        return sp.getBoolean("round_money", false);
+    }
+
+    void setRoundMoney(boolean on) {
+        sp.edit().putBoolean("round_money", on).apply();
+        ru.asrudoy.moischeta.core.Money.round = on;
+    }
+
+    /** Применить сохранённые настройки показа (вызывать при старте любого экрана). */
+    void apply() {
+        ru.asrudoy.moischeta.core.Money.round = roundMoney();
     }
 
     Weather.Forecast forecast() {

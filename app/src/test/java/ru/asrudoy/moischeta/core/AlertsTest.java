@@ -79,6 +79,23 @@ public class AlertsTest {
     }
 
     @Test
+    public void moneyRounding() {
+        try {
+            Money.round = false;
+            assertEquals("1 967,83 ₽", Money.format(1967.83));
+            assertEquals("−20,50 ₽", Money.format(-20.5));
+            assertEquals("1 234 567 ₽", Money.format(1234567.0));
+            Money.round = true;
+            assertEquals("1 968 ₽", Money.format(1967.83));
+            assertEquals("−21 ₽", Money.format(-20.5));
+            assertEquals("0 ₽", Money.format(-0.3));
+            assertEquals("6 948 ₽", Money.format(6947.5));
+        } finally {
+            Money.round = false;
+        }
+    }
+
+    @Test
     public void notConfiguredIsSilent() {
         Account a = new Account();
         a.balance = -5.0;

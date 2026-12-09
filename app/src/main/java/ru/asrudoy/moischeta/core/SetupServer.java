@@ -154,6 +154,7 @@ public final class SetupServer {
         m.put("palette", pal);
         Weather.City c = repo.city();
         m.put("city", c == null ? null : c.title());
+        m.put("round", Money.round);
         return m;
     }
 

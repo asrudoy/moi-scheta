@@ -81,10 +81,7 @@ public final class Alerts {
     }
 
     static String money(Double v) {
-        if (v == null) return "—";
-        boolean whole = Math.abs(v - Math.rint(v)) < 0.005;
-        String s = String.format(Locale.ROOT, whole ? "%.0f" : "%.2f", Math.abs(v)).replace('.', ',');
-        return (v < 0 ? "−" : "") + s + " ₽";
+        return Money.format(v);
     }
 
     public static String daysWord(long n) {
