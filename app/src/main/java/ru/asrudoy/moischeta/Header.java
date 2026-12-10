@@ -22,11 +22,17 @@ final class Header {
     private final TextView clock, date, weatherNow, weatherMore;
 
     Header(Context c, boolean showClock, float scale) {
+        this(c, showClock, scale, false);
+    }
+
+    /** stacked — узкий экран: погода под часами, всё по левому краю. */
+    Header(Context c, boolean showClock, float scale, boolean stacked) {
         ctx = c;
         prefs = new Prefs(c);
         view = Ui.row(c);
         view.setGravity(Gravity.TOP);
-        boolean right = showClock; // погода справа от часов, иначе — слева во всю ширину
+        if (stacked) view.setOrientation(LinearLayout.VERTICAL);
+        boolean right = showClock && !stacked; // погода справа от часов
 
         clockBox = new LinearLayout(c);
         clockBox.setOrientation(LinearLayout.VERTICAL);
@@ -36,19 +42,25 @@ final class Header {
         clockBox.addView(clock);
         clockBox.addView(date);
         clockBox.setVisibility(showClock ? View.VISIBLE : View.GONE);
-        view.addView(clockBox, new LinearLayout.LayoutParams(0, -2, 1));
+        view.addView(clockBox, stacked ? new LinearLayout.LayoutParams(-2, -2) : new LinearLayout.LayoutParams(0, -2, 1));
 
         weatherBox = new LinearLayout(c);
         weatherBox.setOrientation(LinearLayout.VERTICAL);
         int g = right ? Gravity.END : Gravity.START;
         weatherBox.setGravity(g);
-        weatherNow = Ui.bold(Ui.text(c, "", (right ? 44 : 28) * scale, Ui.TEXT));
+        weatherNow = Ui.bold(Ui.text(c, "", stacked ? 22 : (right ? 44 : 28) * scale, Ui.TEXT));
         weatherNow.setGravity(g);
-        weatherMore = Ui.text(c, "", (right ? 18 : 15) * scale, Ui.MUTED);
+        weatherMore = Ui.text(c, "", stacked ? 13 : (right ? 18 : 15) * scale, Ui.MUTED);
         weatherMore.setGravity(g);
         weatherBox.addView(weatherNow);
         weatherBox.addView(weatherMore);
-        view.addView(weatherBox, right ? new LinearLayout.LayoutParams(-2, -2) : new LinearLayout.LayoutParams(0, -2, 1));
+        if (stacked) {
+            LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(-2, -2);
+            wl.topMargin = Ui.px(c, 6);
+            view.addView(weatherBox, wl);
+        } else {
+            view.addView(weatherBox, right ? new LinearLayout.LayoutParams(-2, -2) : new LinearLayout.LayoutParams(0, -2, 1));
+        }
     }
 
     /** Обновить часы и погоду из сохранённых данных. Вызывать раз в несколько секунд. */

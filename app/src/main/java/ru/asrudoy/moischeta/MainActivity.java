@@ -29,7 +29,7 @@ public class MainActivity extends Activity {
     private Prefs prefs;
     private Header header;
     private LinearLayout list;
-    private Button refreshBtn;
+    private View refreshBtn;
     private final Handler main = new Handler(Looper.getMainLooper());
     private boolean firstRender = true;
     private long lastInteraction;
@@ -58,38 +58,51 @@ public class MainActivity extends Activity {
         root.setPadding(p, p, p, 0);
 
         boolean wide = wide();
-        // на телефоне часы и погода мельче, на ТВ и в горизонтальном положении — крупно
-        header = new Header(this, true, wide ? 1f : 0.6f);
-        header.view.setPadding(0, 0, 0, Ui.px(this, wide ? 12 : 8));
-        root.addView(header.view);
-
-        TextView title = Ui.bold(Ui.text(this, getString(R.string.app_name), wide ? 26 : 22, Ui.TEXT));
-        refreshBtn = Ui.button(this, "Обновить");
-        refreshBtn.setOnClickListener(v -> Refresher.refresh(this, 0));
-        Button add = Ui.button(this, "+ Добавить");
-        add.setOnClickListener(v -> startActivity(new Intent(this, AccountActivity.class)));
-        Button more = Ui.button(this, "Ещё…");
-        more.setOnClickListener(v -> showMenu());
         if (wide) {
-            // всё в одну строку
+            // ТВ и горизонтальный экран: часы и погода сверху, ниже название и кнопки с подписями
+            header = new Header(this, true, 1f);
+            header.view.setPadding(0, 0, 0, Ui.px(this, 12));
+            root.addView(header.view);
+            TextView title = Ui.bold(Ui.text(this, getString(R.string.app_name), 26, Ui.TEXT));
+            Button refresh = Ui.button(this, "Обновить");
+            Button add = Ui.button(this, "+ Добавить");
+            Button more = Ui.button(this, "Ещё…");
+            refreshBtn = refresh;
             LinearLayout top = Ui.row(this);
             top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-            top.addView(refreshBtn);
+            top.addView(refresh);
             top.addView(add, gapLeft());
             top.addView(more, gapLeft());
             root.addView(top);
+            bindButtons(refresh, add, more);
         } else {
-            // узкий экран: название отдельной строкой, кнопки под ним поровну
-            root.addView(title);
-            LinearLayout buttons = Ui.row(this);
-            buttons.addView(refreshBtn, new LinearLayout.LayoutParams(0, -2, 1));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-            lp.leftMargin = Ui.px(this, 8);
-            buttons.addView(add, lp);
-            LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, -2, 1);
-            lp2.leftMargin = Ui.px(this, 8);
-            buttons.addView(more, lp2);
-            root.addView(buttons, Ui.lp(-1, -2, Ui.px(this, 8)));
+            // узкий экран: слева часы, дата и погода; справа название и кнопки-значки
+            LinearLayout top = Ui.row(this);
+            top.setGravity(android.view.Gravity.TOP);
+            header = new Header(this, true, 0.6f, true);
+            top.addView(header.view, new LinearLayout.LayoutParams(0, -2, 1));
+
+            LinearLayout right = new LinearLayout(this);
+            right.setOrientation(LinearLayout.VERTICAL);
+            right.setGravity(android.view.Gravity.END);
+            right.addView(Ui.bold(Ui.text(this, getString(R.string.app_name), 22, Ui.TEXT)));
+            LinearLayout icons = Ui.row(this);
+            int sz = Ui.px(this, 52);
+            View refresh = Ui.iconButton(this, R.drawable.ic_refresh, "Обновить");
+            View add = Ui.iconButton(this, R.drawable.ic_add, "Добавить кабинет");
+            View more = Ui.iconButton(this, R.drawable.ic_more, "Ещё");
+            icons.addView(refresh, new LinearLayout.LayoutParams(sz, sz));
+            LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(sz, sz);
+            l2.leftMargin = Ui.px(this, 8);
+            icons.addView(add, l2);
+            LinearLayout.LayoutParams l3 = new LinearLayout.LayoutParams(sz, sz);
+            l3.leftMargin = Ui.px(this, 8);
+            icons.addView(more, l3);
+            right.addView(icons, Ui.lp(-2, -2, Ui.px(this, 8)));
+            top.addView(right, new LinearLayout.LayoutParams(-2, -2));
+            root.addView(top);
+            refreshBtn = refresh;
+            bindButtons(refresh, add, more);
         }
 
         ScrollView scroll = new ScrollView(this);
@@ -102,6 +115,12 @@ public class MainActivity extends Activity {
 
         setContentView(root);
         UpdateJob.schedule(this);
+    }
+
+    private void bindButtons(View refresh, View add, View more) {
+        refresh.setOnClickListener(v -> Refresher.refresh(this, 0));
+        add.setOnClickListener(v -> startActivity(new Intent(this, AccountActivity.class)));
+        more.setOnClickListener(v -> showMenu());
     }
 
     private LinearLayout.LayoutParams gapLeft() {
@@ -382,7 +401,9 @@ public class MainActivity extends Activity {
         View focused = getCurrentFocus();
         Object focusTag = focused == null ? null : focused.getTag();
         list.removeAllViews();
-        refreshBtn.setText(Refresher.anyRunning() ? "Обновление…" : "Обновить");
+        boolean busy = Refresher.anyRunning();
+        if (refreshBtn instanceof Button) ((Button) refreshBtn).setText(busy ? "Обновление…" : "Обновить");
+        else refreshBtn.setAlpha(busy ? 0.4f : 1f); // значок бледнеет, пока идёт обновление
 
         if (accounts.isEmpty()) {
             TextView t = Ui.text(this, "Кабинетов пока нет.\n\nНажмите «+ Добавить», введите адрес личного кабинета, "

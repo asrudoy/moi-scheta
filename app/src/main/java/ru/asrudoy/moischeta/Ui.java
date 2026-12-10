@@ -66,6 +66,23 @@ final class Ui {
         return b;
     }
 
+    /** Квадратная кнопка-значок; подпись видна при долгом нажатии и для экранного диктора. */
+    static android.widget.ImageButton iconButton(Context c, int icon, String label) {
+        android.widget.ImageButton b = new android.widget.ImageButton(c);
+        b.setImageResource(icon);
+        b.setContentDescription(label);
+        b.setFocusable(true);
+        b.setBackground(focusable(c, Color.rgb(38, 48, 64), Color.rgb(60, 75, 98), 10));
+        int p = px(c, 10);
+        b.setPadding(p, p, p, p);
+        b.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        b.setOnLongClickListener(v -> {
+            android.widget.Toast.makeText(c, label, android.widget.Toast.LENGTH_SHORT).show();
+            return true;
+        });
+        return b;
+    }
+
     /** Фон с яркой рамкой в фокусе — чтобы на ТВ было видно, где курсор. */
     static StateListDrawable focusable(Context c, int normal, int pressed, float radiusDp) {
         StateListDrawable s = new StateListDrawable();
