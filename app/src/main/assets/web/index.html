@@ -98,7 +98,8 @@ function home() {
     if (!s.accounts.length) h += '<p class="muted">На телевизоре пока нет кабинетов.</p>';
     s.accounts.forEach(function (a) {
       var line = '';
-      if (a.until) line = (a.untilEstimated ? '≈ до ' : 'до ') + a.until + (a.daysLeft != null ? (a.daysLeft < 0 ? ' · срок прошёл' : a.daysLeft === 0 ? ' · сегодня последний день' : ' · ещё ' + days(a.daysLeft)) : '');
+      if (a.until) line = (a.untilEstimated ? '≈ до ' : 'до ') + a.until + (a.daysLeft != null ? (a.daysLeft < 0 ? ' · срок прошёл' : a.daysLeft === 0 ? ' · сегодня последний день' : ' · ещё ' + days(a.daysLeft)) : '')
+        + (!a.untilEstimated ? '' : a.untilSource === 2 ? ' · по списаниям' : ' · расчёт');
       h += '<div class="card lvl' + a.level + '"><div class="head" style="background:' + a.colorHex + '"><span>' + esc(a.title) + '</span>'
         + '<button onclick="edit(\'' + a.id + '\')">Изменить</button></div><div class="body">'
         + '<div class="bal">' + (a.balance != null ? money(a.balance) : (a.rules.length ? '—' : 'не настроено')) + '</div>'
@@ -150,7 +151,8 @@ function renderEdit() {
   S.palette.forEach(function (c, i) { sw += '<button class="sw' + (a.color === i ? ' sel' : '') + '" title="' + esc(c.name) + '" style="background:' + c.hex + '" onclick="setColor(' + i + ')"></button>'; });
   app.innerHTML =
       '<h2 class="sec">Вход в кабинет</h2>'
-    + '<label>Адрес личного кабинета</label><input id="f_url" value="' + esc(a.url) + '" placeholder="stat.provider.ru или http://…" autocapitalize="off" autocorrect="off" inputmode="url">'
+    + '<label>Адрес личного кабинета</label><div class="row"><input id="f_url" value="' + esc(a.url) + '" placeholder="stat.provider.ru или http://…" autocapitalize="off" autocorrect="off" inputmode="url">'
+    + '<button onclick="ping()">Пинг</button></div><div id="pingRes" class="hint" style="white-space:pre-line"></div>'
     + '<div class="hint">Без http:// сначала пробуется https://, затем http://</div>'
     + '<label>Логин</label><input id="f_login" value="' + esc(a.login) + '" autocapitalize="off" autocorrect="off">'
     + '<label>Пароль</label><div class="row"><input id="f_password" type="password" placeholder="' + (a.hasPassword ? 'сохранён — оставьте пустым, чтобы не менять' : '') + '">'
@@ -166,11 +168,26 @@ function renderEdit() {
     + '<hr><h2 class="sec">Расчёт срока</h2><div class="muted" style="font-size:14px">Нужно, только если на сайте нет даты «оплачено до»: срок посчитается по абонплате. Её и дату списания можно выбрать на странице или ввести здесь:</div>'
     + '<label>Абонплата в месяц, ₽</label><input id="f_fee" inputmode="decimal" value="' + (a.feeManual > 0 ? a.feeManual : '') + '">'
     + '<label>День списания (число месяца)</label><input id="f_day" type="number" value="' + (a.chargeDay > 0 ? a.chargeDay : '') + '">'
+    + (a.history ? '<div style="margin-top:12px">По истории баланса: ' + esc(a.history.text) + '</div>'
+        + (a.history.monthly ? '<button class="wide" onclick="useHistory()">Подставить из истории</button>' : '')
+      : '<div class="hint" style="margin-top:10px">Если ничего не ввести, срок посчитается сам по истории баланса после первого списания.</div>')
     + '<div class="row" style="margin-top:20px"><button class="primary" style="flex:1" onclick="saveAcc()">Сохранить</button>'
     + (E.isNew ? '' : '<button class="danger" onclick="delAcc()">Удалить</button>') + '</div>';
   showRules(a.rules);
 }
 
+function ping() {
+  var u = val('f_url').trim(), el = document.getElementById('pingRes');
+  if (!u) { toast('Введите адрес'); return; }
+  el.textContent = 'Проверяю…';
+  api('/api/ping?url=' + encodeURIComponent(u)).then(function (r) { el.textContent = r.message; }).catch(function (e) { el.textContent = e.message; });
+}
+function useHistory() {
+  var h = E.account.history; if (!h) return;
+  document.getElementById('f_fee').value = h.fee;
+  if (h.day > 0) document.getElementById('f_day').value = h.day;
+  toast('Подставлено — не забудьте «Сохранить»');
+}
 function togglePw(b) { var f = document.getElementById('f_password'); var show = f.type === 'password'; f.type = show ? 'text' : 'password'; b.textContent = show ? 'Скрыть' : 'Показать'; }
 function setColor(i) { collect(); E.account.color = i; var pal = S.palette[i]; if (pal) E.account.colorHex = pal.hex; var pw = document.getElementById('f_password').value; renderEdit(); document.getElementById('f_password').value = pw; }
 function val(id) { return document.getElementById(id).value; }

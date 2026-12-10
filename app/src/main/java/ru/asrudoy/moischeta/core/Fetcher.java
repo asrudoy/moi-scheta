@@ -6,15 +6,32 @@ import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.net.UnknownHostException;
+import java.util.Locale;
 
 import javax.net.ssl.SSLException;
 
-/** Вход в кабинет и получение его страниц; при истёкшей сессии входит заново. */
+/**
+ * Вход в кабинет и получение его страниц. Если сайт снова показал форму входа — входит заново.
+ * Может продолжить прошлую сессию (сохранённые cookies), чтобы не вводить пароль при каждом обновлении.
+ */
 public final class Fetcher {
 
+    /** Вид ошибки — от него зависит, повторять ли попытку автоматически. */
+    public static final String KIND_NETWORK = "network"; // сайт недоступен, не отвечает, ошибка 5xx — повторять
+    public static final String KIND_AUTH = "auth";       // неверный логин/пароль, капча — НЕ повторять сам
+    public static final String KIND_DATA = "data";       // значение не найдено или подозрительное — повторять
+    public static final String KIND_CONFIG = "config";   // не заполнены настройки, адрес не найден (4xx) — не повторять
+
     public static final class FetchException extends Exception {
-        public FetchException(String message) {
+        public final String kind;
+
+        public FetchException(String kind, String message) {
             super(message);
+            this.kind = kind;
+        }
+
+        public FetchException(String message) {
+            this(KIND_DATA, message);
         }
     }
 
@@ -24,6 +41,8 @@ public final class Fetcher {
     /** Адрес введён без http:// / https:// — если https не откроется, пробуем http. */
     private final boolean schemeGuessed;
     private HttpSession.Page home;
+    /** Продолжаем прошлую сессию: стартовую страницу и вход пропускаем, пока сайт сам не попросит. */
+    private boolean resumed;
 
     public Fetcher(String entryUrl, String login, String password) {
         this.entryUrl = normalizeUrl(entryUrl);
@@ -45,6 +64,22 @@ public final class Fetcher {
         return u;
     }
 
+    /** Продолжить сессию из сохранённых cookies. Пустая строка — ничего не делает. */
+    public void resume(String cookies) {
+        if (cookies == null || cookies.isEmpty()) return;
+        session.importCookies(cookies);
+        resumed = true;
+    }
+
+    public boolean isResumed() {
+        return resumed;
+    }
+
+    /** Cookies текущей сессии — сохранить до следующего обновления. */
+    public String exportCookies() {
+        return session.exportCookies();
+    }
+
     /** Открыть кабинет (стартовая страница после входа). */
     public HttpSession.Page openEntry() throws FetchException {
         try {
@@ -61,14 +96,14 @@ public final class Fetcher {
             home = p;
             return p;
         } catch (IOException e) {
-            throw new FetchException(describe(e));
+            throw network(e);
         }
     }
 
-    /** Открыть страницу кабинета; если сайт снова показал форму входа — войти и повторить. */
+    /** Открыть страницу кабинета; если сайт показал форму входа — войти и повторить. */
     public HttpSession.Page open(String url) throws FetchException {
-        if (home == null) openEntry();
-        if (sameUrl(home.url, url)) return home;
+        if (home == null && !resumed) openEntry();
+        if (home != null && sameUrl(home.url, url)) return home;
         try {
             HttpSession.Page p = session.get(url);
             if (LoginForm.find(p.doc) != null) {
@@ -76,27 +111,27 @@ public final class Fetcher {
                 if (!sameUrl(p.url, url)) {
                     p = session.get(url);
                     if (LoginForm.find(p.doc) != null) {
-                        throw new FetchException("Сайт снова просит вход на странице " + url);
+                        throw new FetchException(KIND_AUTH, "Сайт снова просит вход на странице " + url);
                     }
                 }
             }
             return p;
         } catch (IOException e) {
-            throw new FetchException(describe(e));
+            throw network(e);
         }
     }
 
     private HttpSession.Page login(HttpSession.Page p) throws IOException, FetchException {
         LoginForm f = LoginForm.find(p.doc);
         if (f == null || !f.isUsable()) {
-            throw new FetchException("Не удалось найти поля логина и пароля на странице входа");
+            throw new FetchException(KIND_AUTH, "Не удалось найти поля логина и пароля на странице входа");
         }
-        if (login.isEmpty() || password.isEmpty()) throw new FetchException("Не указан логин или пароль");
+        if (login.isEmpty() || password.isEmpty()) throw new FetchException(KIND_CONFIG, "Не указан логин или пароль");
         String body = f.encode(login, password);
         HttpSession.Page r = f.post ? session.post(f.action, body)
                 : session.get(f.action + (f.action.contains("?") ? "&" : "?") + body);
         if (LoginForm.find(r.doc) != null) {
-            throw new FetchException("Вход не удался: неверный логин или пароль (или сайт требует капчу)");
+            throw new FetchException(KIND_AUTH, "Вход не удался: неверный логин или пароль (или сайт требует капчу)");
         }
         return r;
     }
@@ -109,7 +144,16 @@ public final class Fetcher {
         if (u == null) return "";
         String s = u.replaceFirst("(?i)^https?://", "").replaceFirst("#.*$", "");
         while (s.endsWith("/")) s = s.substring(0, s.length() - 1);
-        return s.toLowerCase(java.util.Locale.ROOT);
+        return s.toLowerCase(Locale.ROOT);
+    }
+
+    static FetchException network(IOException e) {
+        if (e instanceof HttpSession.HttpStatusException) {
+            int st = ((HttpSession.HttpStatusException) e).status;
+            boolean temporary = st >= 500 || st == 429 || st == 408;
+            return new FetchException(temporary ? KIND_NETWORK : KIND_CONFIG, describe(e));
+        }
+        return new FetchException(KIND_NETWORK, describe(e));
     }
 
     public static String describe(IOException e) {
@@ -122,5 +166,53 @@ public final class Fetcher {
         }
         String m = e.getMessage();
         return m == null || m.isEmpty() ? "Ошибка сети" : m;
+    }
+
+    // ---------- «Пинг»: отвечает ли сайт, без входа ----------
+
+    public static final class Ping {
+        public boolean ok;
+        public String message = "";
+        public String finalUrl = "";
+        public long ms;
+        public boolean hasLoginForm;
+    }
+
+    /** Открыть адрес без логина и пароля и сказать, отвечает ли сайт. */
+    public static Ping ping(String url) {
+        Ping r = new Ping();
+        String u = normalizeUrl(url);
+        if (u.isEmpty()) {
+            r.message = "Адрес не указан";
+            return r;
+        }
+        boolean guessed = !url.trim().matches("(?i)^https?://.*");
+        long t0 = System.currentTimeMillis();
+        HttpSession s = new HttpSession();
+        try {
+            HttpSession.Page p;
+            try {
+                p = s.get(u);
+            } catch (IOException e) {
+                if (!guessed || e instanceof UnknownHostException || e instanceof HttpSession.HttpStatusException) throw e;
+                u = "http://" + u.substring("https://".length());
+                p = s.get(u);
+            }
+            r.ok = true;
+            r.finalUrl = p.url;
+            r.hasLoginForm = LoginForm.find(p.doc) != null;
+        } catch (IOException e) {
+            r.ok = false;
+            r.message = describe(e);
+        }
+        r.ms = System.currentTimeMillis() - t0;
+        String time = String.format(Locale.ROOT, "%.1f", r.ms / 1000.0).replace('.', ',') + " с";
+        if (r.ok) {
+            r.message = "✓ Сайт отвечает · " + time + "\n" + r.finalUrl
+                    + (r.hasLoginForm ? "\nНа странице есть форма входа" : "");
+        } else {
+            r.message = "✗ " + r.message + " · " + time;
+        }
+        return r;
     }
 }

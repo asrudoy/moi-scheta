@@ -160,9 +160,11 @@ final class Ui {
         if (a.until == null) return a.balance != null ? "срок не определён" : "";
         long d = today.daysUntil(a.until);
         String s = (a.untilEstimated ? "≈ до " : "до ") + a.until.format();
-        if (d < 0) return s + " · срок прошёл";
-        if (d == 0) return s + " · сегодня последний день";
-        return s + " · ещё " + days(d);
+        // откуда срок: с сайта — без пометки; посчитан — помечаем
+        String src = !a.untilEstimated ? "" : a.untilSource == Account.SOURCE_HISTORY ? " · по списаниям" : " · расчёт";
+        if (d < 0) return s + " · срок прошёл" + src;
+        if (d == 0) return s + " · сегодня последний день" + src;
+        return s + " · ещё " + days(d) + src;
     }
 
     // ---------- цвета шапок карточек ----------

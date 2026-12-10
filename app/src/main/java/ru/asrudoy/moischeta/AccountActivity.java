@@ -13,6 +13,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import ru.asrudoy.moischeta.core.Account;
+import ru.asrudoy.moischeta.core.Charges;
+import ru.asrudoy.moischeta.core.Fetcher;
 import ru.asrudoy.moischeta.core.ValueRule;
 
 /** Добавление и изменение кабинета. */
@@ -22,6 +24,8 @@ public class AccountActivity extends Activity {
 
     /** Черновик, который правит экран выбора значений (одно окно за раз — статического поля достаточно). */
     static Account draft;
+    /** Кабинет до правки — чтобы понять, изменились ли адрес, логин, пароль или правила. */
+    private static Account original;
 
     private Store store;
     private boolean isNew;
@@ -39,6 +43,7 @@ public class AccountActivity extends Activity {
         isNew = existing == null;
         if (state == null || draft == null) {
             draft = isNew ? new Account() : existing;
+            original = isNew ? null : existing.copy();
             if (isNew) draft.order = store.nextOrder();
         }
 
@@ -60,6 +65,16 @@ public class AccountActivity extends Activity {
         // ---- 1. Вход в кабинет ----
         col.addView(section("Вход в кабинет"), Ui.lp(-1, -2, Ui.px(this, 16)));
         url = addField(col, "Адрес личного кабинета", "stat.provider.ru или http://…", Ui.TYPE_URL, draft.url);
+        // «Пинг» — проверить, отвечает ли сайт, без логина и пароля
+        col.removeView(url);
+        LinearLayout urlRow = Ui.row(this);
+        urlRow.addView(url, new LinearLayout.LayoutParams(0, -2, 1));
+        Button ping = Ui.button(this, "Пинг");
+        ping.setOnClickListener(v -> ping());
+        LinearLayout.LayoutParams pingLp = new LinearLayout.LayoutParams(-2, -2);
+        pingLp.leftMargin = Ui.px(this, 8);
+        urlRow.addView(ping, pingLp);
+        col.addView(urlRow, Ui.lp(-1, -2, Ui.px(this, 4)));
         col.addView(Ui.text(this, "Без http:// приложение сначала пробует https://, затем http://", 13, Ui.MUTED),
                 Ui.lp(-2, -2, Ui.px(this, 4)));
         login = addField(col, "Логин", "", Ui.TYPE_TEXT, draft.login);
@@ -120,6 +135,22 @@ public class AccountActivity extends Activity {
                 draft.feeManual > 0 ? Ui.number(draft.feeManual) : "");
         chargeDay = addField(col, "День списания (число месяца)", "1–31", Ui.TYPE_NUMBER,
                 draft.chargeDay > 0 ? String.valueOf(draft.chargeDay) : "");
+        // подсказка по истории баланса: сколько и когда списывается
+        Charges.Result hist = Charges.detect(draft.history);
+        if (hist != null) {
+            col.addView(Ui.text(this, "По истории баланса: " + hist.describe(), 15, Ui.TEXT), Ui.lp(-1, -2, Ui.px(this, 12)));
+            if (hist.type == Charges.MONTHLY) {
+                Button use = Ui.button(this, "Подставить из истории");
+                use.setOnClickListener(v -> {
+                    fee.setText(Ui.number(hist.fee));
+                    if (hist.day > 0) chargeDay.setText(String.valueOf(hist.day));
+                });
+                col.addView(use, Ui.lp(-2, -2, Ui.px(this, 6)));
+            }
+        } else {
+            col.addView(Ui.text(this, "Если ничего не ввести, приложение само вычислит абонплату по истории баланса "
+                    + "после первого списания.", 13, Ui.MUTED), Ui.lp(-1, -2, Ui.px(this, 10)));
+        }
 
         LinearLayout buttons = Ui.row(this);
         Button save = Ui.button(this, "Сохранить");
@@ -226,6 +257,22 @@ public class AccountActivity extends Activity {
         startActivity(new Intent(this, PickActivity.class));
     }
 
+    private void ping() {
+        String u = url.getText().toString().trim();
+        if (u.isEmpty()) {
+            Toast.makeText(this, "Введите адрес", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Toast.makeText(this, "Проверяю " + u + "…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            Fetcher.Ping r = Fetcher.ping(u);
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                new AlertDialog.Builder(this).setTitle("Пинг").setMessage(r.message).setPositiveButton("OK", null).show();
+            });
+        }).start();
+    }
+
     private void showRules() {
         StringBuilder b = new StringBuilder();
         for (int r = 0; r < 4; r++) {
@@ -256,8 +303,9 @@ public class AccountActivity extends Activity {
     }
 
     private void doSave() {
-        draft.attemptAt = 0; // обновить при возврате на главный экран
-        draft.error = null;
+        // Адрес, логин, пароль или правила изменились — обновить сразу и войти заново.
+        // Поменяли только название, цвет, порядок — лишний раз сайт не трогаем.
+        if (!draft.sameSource(original)) draft.resetUpdateState();
         store.put(draft);
         draft = null;
         finish();

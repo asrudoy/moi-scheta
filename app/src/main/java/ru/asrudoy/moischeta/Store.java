@@ -95,12 +95,22 @@ final class Store {
         List<Account> list = load();
         for (Account a : list) {
             if (!a.id.equals(s.id)) continue;
+            // пока шло обновление, адрес/пароль/правила изменили — результат уже не про этот кабинет
+            if (!a.sameSource(s)) continue;
             a.balance = s.balance;
             a.until = s.until;
             a.untilEstimated = s.untilEstimated;
+            a.untilSource = s.untilSource;
             a.updatedAt = s.updatedAt;
             a.attemptAt = s.attemptAt;
             a.error = s.error;
+            a.errorKind = s.errorKind;
+            a.failCount = s.failCount;
+            a.cookies = s.cookies;
+            a.lastFee = s.lastFee;
+            a.pendingFee = s.pendingFee;
+            a.pendingFeeAt = s.pendingFeeAt;
+            a.history = s.history;
         }
         save(list);
     }
@@ -135,6 +145,22 @@ final class Store {
         o.put("updatedAt", a.updatedAt);
         o.put("attemptAt", a.attemptAt);
         if (a.error != null) o.put("error", a.error);
+        if (a.errorKind != null) o.put("errorKind", a.errorKind);
+        o.put("failCount", a.failCount);
+        o.put("untilSource", a.untilSource);
+        o.put("lastFee", a.lastFee);
+        o.put("pendingFee", a.pendingFee);
+        o.put("pendingFeeAt", a.pendingFeeAt);
+        // сессия сайта — только на этом устройстве и зашифрованной
+        if (!forTransfer && a.cookies != null && !a.cookies.isEmpty()) o.put("cookies", Crypto.encrypt(a.cookies));
+        JSONArray h = new JSONArray();
+        for (double[] p : a.history) {
+            JSONArray pt = new JSONArray();
+            pt.put((long) p[0]);
+            pt.put(p[1]);
+            h.put(pt);
+        }
+        o.put("history", h);
         return o;
     }
 
@@ -160,6 +186,20 @@ final class Store {
         a.updatedAt = o.optLong("updatedAt");
         a.attemptAt = o.optLong("attemptAt");
         a.error = o.has("error") ? o.optString("error") : null;
+        a.errorKind = o.has("errorKind") ? o.optString("errorKind") : null;
+        a.failCount = o.optInt("failCount", 0);
+        a.untilSource = o.optInt("untilSource", a.untilEstimated ? Account.SOURCE_FEE : Account.SOURCE_SITE);
+        a.lastFee = o.optDouble("lastFee", 0);
+        a.pendingFee = o.optDouble("pendingFee", 0);
+        a.pendingFeeAt = o.optLong("pendingFeeAt", 0);
+        a.cookies = o.has("cookies") ? Crypto.decrypt(o.optString("cookies")) : "";
+        JSONArray h = o.optJSONArray("history");
+        if (h != null) {
+            for (int i = 0; i < h.length(); i++) {
+                JSONArray pt = h.optJSONArray(i);
+                if (pt != null && pt.length() == 2) a.history.add(new double[]{pt.optLong(0), pt.optDouble(1)});
+            }
+        }
         return a;
     }
 

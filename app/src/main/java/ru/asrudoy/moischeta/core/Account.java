@@ -36,11 +36,25 @@ public final class Account {
     // ---- состояние ----
     public Double balance;
     public SimpleDate until;
-    /** true — срок посчитан по абонплате, а не взят с сайта. */
+    /** true — срок посчитан, а не взят с сайта (см. untilSource). */
     public boolean untilEstimated;
+    public static final int SOURCE_SITE = 0, SOURCE_FEE = 1, SOURCE_HISTORY = 2;
+    /** Откуда срок: с сайта, по абонплате, по истории списаний. */
+    public int untilSource;
     public long updatedAt;
     public long attemptAt;
     public String error;
+    /** Вид последней ошибки (Fetcher.KIND_*) — от него зависят автоматические повторы. */
+    public String errorKind;
+    /** Неудачных попыток подряд. */
+    public int failCount;
+    /** Cookies прошлой сессии (чтобы не входить с паролем каждый раз). Хранятся зашифрованными. */
+    public String cookies = "";
+    /** Последняя принятая абонплата со страницы и «кандидат» на новую (для проверки правдоподобия). */
+    public double lastFee, pendingFee;
+    public long pendingFeeAt;
+    /** История баланса: пары {время, баланс}, по возрастанию времени. */
+    public java.util.List<double[]> history = new java.util.ArrayList<>();
 
     public Account copy() {
         Account a = new Account();
@@ -64,6 +78,15 @@ public final class Account {
         a.updatedAt = updatedAt;
         a.attemptAt = attemptAt;
         a.error = error;
+        a.untilSource = untilSource;
+        a.errorKind = errorKind;
+        a.failCount = failCount;
+        a.cookies = cookies;
+        a.lastFee = lastFee;
+        a.pendingFee = pendingFee;
+        a.pendingFeeAt = pendingFeeAt;
+        a.history = new java.util.ArrayList<>();
+        for (double[] h : history) a.history.add(h.clone());
         return a;
     }
 
@@ -85,6 +108,48 @@ public final class Account {
             case ROLE_FEE: ruleFee = r; break;
             default: ruleCharge = r;
         }
+    }
+
+    /** Адрес, логин, пароль и правила те же — значит, сохранённые данные ещё действительны. */
+    public boolean sameSource(Account o) {
+        if (o == null) return false;
+        if (!eq(url, o.url) || !eq(login, o.login) || !eq(password, o.password)) return false;
+        for (int r = 0; r < 4; r++) {
+            ValueRule x = rule(r), y = o.rule(r);
+            if (x == null != (y == null)) return false;
+            if (x != null && !(eq(x.pageUrl, y.pageUrl) && eq(x.label, y.label) && eq(x.cssPath, y.cssPath)
+                    && x.kind == y.kind && x.labelIndex == y.labelIndex && x.matchIndex == y.matchIndex)) {
+                return false;
+            }
+        }
+        return feeManual == o.feeManual && chargeDay == o.chargeDay;
+    }
+
+    private static boolean eq(String a, String b) {
+        return a == null ? b == null : a.equals(b);
+    }
+
+    /** Сбросить состояние обновлений — после изменения адреса, логина, пароля или правил. */
+    public void resetUpdateState() {
+        attemptAt = 0;
+        error = null;
+        errorKind = null;
+        failCount = 0;
+        cookies = "";
+    }
+
+    /** Добавить точку истории баланса; хранится до 150 дней и не больше 400 точек. */
+    public void addHistory(long time, double value) {
+        int n = history.size();
+        // ровный участок: храним только его начало и конец
+        if (n >= 2 && history.get(n - 1)[1] == value && history.get(n - 2)[1] == value) {
+            history.get(n - 1)[0] = time;
+        } else {
+            history.add(new double[]{time, value});
+        }
+        long cutoff = time - 150L * 24 * 60 * 60 * 1000;
+        while (history.size() > 2 && history.get(0)[0] < cutoff) history.remove(0);
+        while (history.size() > 400) history.remove(0);
     }
 
     public boolean hasRules() {

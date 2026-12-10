@@ -97,6 +97,13 @@ public final class SetupServer {
             return WebServer.Response.html(s == null ? "<p>Сеанс закончился</p>" : s.snapshot);
         }
         if (p.equals("/api/cities")) return WebServer.Response.json(cities(r.query.get("q")));
+        if (p.equals("/api/ping")) {
+            Fetcher.Ping ping = Fetcher.ping(r.query.get("url") == null ? "" : r.query.get("url"));
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("ok", ping.ok);
+            m.put("message", ping.message);
+            return WebServer.Response.json(m);
+        }
         if (!p.startsWith("/api/")) return WebServer.Response.text(404, "Нет такой страницы");
 
         Map<String, Object> in = r.body.length == 0 ? new LinkedHashMap<>() : Json.obj(Json.parse(r.bodyText()));
@@ -137,6 +144,7 @@ public final class SetupServer {
             o.put("balance", a.balance);
             o.put("until", a.until == null ? null : a.until.format());
             o.put("untilEstimated", a.untilEstimated);
+            o.put("untilSource", (double) a.untilSource);
             Long d = a.daysLeft(today);
             o.put("daysLeft", d == null ? null : (double) d);
             o.put("error", a.error);
@@ -173,6 +181,15 @@ public final class SetupServer {
         o.put("feeManual", a.feeManual);
         o.put("chargeDay", (double) a.chargeDay);
         o.put("rules", rulesJson(a));
+        Charges.Result h = Charges.detect(a.history);
+        if (h != null) {
+            Map<String, Object> hm = new LinkedHashMap<>();
+            hm.put("text", h.describe());
+            hm.put("monthly", h.type == Charges.MONTHLY);
+            hm.put("fee", h.fee);
+            hm.put("day", (double) h.day);
+            o.put("history", hm);
+        }
         return o;
     }
 
@@ -344,8 +361,10 @@ public final class SetupServer {
         synchronized (s) {
             applyFields(s.draft, in);
             if (s.draft.url.isEmpty()) throw new UserError("Укажите адрес кабинета");
-            s.draft.attemptAt = 0;
-            s.draft.error = null;
+            Account stored = null;
+            for (Account x : repo.load()) if (x.id.equals(s.draft.id)) stored = x;
+            // адрес, логин, пароль или правила изменились — обновить сразу и войти заново
+            if (!s.draft.sameSource(stored)) s.draft.resetUpdateState();
             repo.put(s.draft);
             repo.changed("Сохранён кабинет «" + s.draft.displayName() + "»");
             return ok();

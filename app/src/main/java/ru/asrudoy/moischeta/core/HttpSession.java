@@ -62,6 +62,32 @@ public final class HttpSession {
         cookies.clear();
     }
 
+    /** Cookies строками «имя\tзначение\tдомен\tпуть\t1|0» — чтобы продолжить сессию позже. */
+    public synchronized String exportCookies() {
+        StringBuilder b = new StringBuilder();
+        for (Cookie c : cookies) {
+            if (b.length() > 0) b.append('\n');
+            b.append(c.name).append('\t').append(c.value).append('\t').append(c.domain).append('\t')
+                    .append(c.path).append('\t').append(c.hostOnly ? '1' : '0');
+        }
+        return b.toString();
+    }
+
+    public synchronized void importCookies(String text) {
+        if (text == null) return;
+        for (String line : text.split("\n")) {
+            String[] p = line.split("\t", -1);
+            if (p.length < 5 || p[0].isEmpty()) continue;
+            Cookie c = new Cookie();
+            c.name = p[0];
+            c.value = p[1];
+            c.domain = p[2];
+            c.path = p[3].isEmpty() ? "/" : p[3];
+            c.hostOnly = p[4].equals("1");
+            cookies.add(c);
+        }
+    }
+
     private Page request(String method, String url, String body) throws IOException {
         String cur = url;
         String m = method;

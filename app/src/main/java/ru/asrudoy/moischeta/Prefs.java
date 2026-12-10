@@ -47,6 +47,19 @@ final class Prefs {
         sp.edit().putInt("saver_min", m).apply();
     }
 
+    /** Автоматически обновлять не чаще, чем раз в столько часов. */
+    int refreshHours() {
+        return sp.getInt("refresh_hours", 8);
+    }
+
+    long refreshIntervalMs() {
+        return refreshHours() * 60L * 60 * 1000;
+    }
+
+    void setRefreshHours(int h) {
+        sp.edit().putInt("refresh_hours", h).apply();
+    }
+
     boolean roundMoney() {
         return sp.getBoolean("round_money", false);
     }

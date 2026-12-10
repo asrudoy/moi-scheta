@@ -20,6 +20,7 @@ public class CoreTest {
 
     // состояние «сайтов»
     private String megaBalance = "1 234,56";
+    private String megaFee = "711";
     private String alcBalance = "991.17";
     private String alcDate = "14.12.2026";
     private boolean alcNewLayout = false;
@@ -68,7 +69,7 @@ public class CoreTest {
             send(ex, 200, "<html><body><div class='row'>"
                     + "<div class='card'><h6>Договор</h6><h2>12345</h2></div>"
                     + "<div class='card'><h6>Баланс</h6><h2>" + megaBalance + " руб.</h2></div></div>"
-                    + "<p>Тариф: Безлимит 100 - 711 руб/мес</p>"
+                    + "<p>Тариф: Безлимит 100 - " + megaFee + " руб/мес</p>"
                     + "<table><tr><th colspan=2>Текущий расчётный период</th></tr>"
                     + "<tr><td>Начало</td><td>01-12-2026 00:00:00</td></tr>"
                     + "<tr><td>Конец</td><td>01-01-2027 00:00:00</td></tr></table>"
@@ -205,6 +206,135 @@ public class CoreTest {
     }
 
     @Test
+    public void sessionIsReusedBetweenUpdates() throws Exception {
+        Extractor.Page page = alcPage();
+        Account a = alcAccount(page);
+        SimpleDate today = new SimpleDate(2026, 12, 9);
+        Updater.update(a, 1000, today);
+        assertNull(a.error, a.error);
+        int logins = alcLogins;
+        assertFalse(a.cookies.isEmpty());
+        alcBalance = "800.00";
+        Updater.update(a, 2000, today);
+        assertNull(a.error, a.error);
+        assertEquals(800.0, a.balance, 0.001);
+        assertEquals("второе обновление — без ввода пароля", logins, alcLogins);
+
+        // сайт «забыл» сессию — приложение входит заново само
+        alcTokens.clear();
+        alcBalance = "700.00";
+        Updater.update(a, 3000, today);
+        assertNull(a.error, a.error);
+        assertEquals(700.0, a.balance, 0.001);
+        assertEquals(logins + 1, alcLogins);
+    }
+
+    @Test
+    public void wrongPasswordIsNotRetriedAutomatically() throws Exception {
+        Account a = alcAccount(alcPage());
+        a.password = "неверно";
+        Updater.update(a, 1000, new SimpleDate(2026, 12, 9));
+        assertEquals(Fetcher.KIND_AUTH, a.errorKind);
+        assertEquals(Long.MAX_VALUE, Updater.nextDue(a, 8 * 3600_000L));
+        assertTrue(a.cookies.isEmpty());
+    }
+
+    @Test
+    public void networkErrorsBackOff() {
+        Account a = new Account();
+        a.ruleBalance = new ValueRule();
+        long h8 = 8 * 3600_000L;
+        assertEquals(0, Updater.nextDue(a, h8)); // никогда не обновлялся
+        a.attemptAt = 1_000_000;
+        assertEquals(1_000_000 + h8, Updater.nextDue(a, h8));
+        a.error = "Сайт не отвечает";
+        a.errorKind = Fetcher.KIND_NETWORK;
+        int[] expect = {5, 10, 20, 40, 80};
+        for (int i = 0; i < 5; i++) {
+            a.failCount = i + 1;
+            assertEquals(1_000_000 + expect[i] * 60_000L, Updater.nextDue(a, h8));
+        }
+        a.failCount = 6; // повторы кончились — по обычному расписанию
+        assertEquals(1_000_000 + h8, Updater.nextDue(a, h8));
+    }
+
+    @Test
+    public void suspiciousFeeIsRejectedUntilConfirmed() throws Exception {
+        Fetcher f = new Fetcher(base + "/mega/", "user", "secret");
+        HttpSession.Page home = f.openEntry();
+        Extractor.Page page = new Extractor.Page(home.doc, home.url);
+        Account a = new Account();
+        a.url = base + "/mega/";
+        a.login = "user";
+        a.password = "secret";
+        a.ruleBalance = Extractor.buildRule(page, pick(page, "1 234,56"));
+        a.ruleFee = Extractor.buildRule(page, pick(page, "711"));
+        a.ruleCharge = Extractor.buildRule(page, pick(page, "01-01-2027"));
+        SimpleDate today = new SimpleDate(2026, 12, 9);
+        Updater.update(a, 1000, today);
+        assertNull(a.error, a.error);
+        assertEquals(711.0, a.lastFee, 0.001);
+
+        megaFee = "7";
+        long h = 3600_000L;
+        Updater.update(a, 2 * h, today);
+        assertEquals(Fetcher.KIND_DATA, a.errorKind);
+        assertTrue(a.error, a.error.startsWith("Подозрительные данные: абонплата 7 ₽"));
+        assertEquals(new SimpleDate(2027, 2, 1), a.until); // старый срок не испорчен
+        Updater.update(a, 3 * h, today); // повтор через час — ещё не подтверждено
+        assertNotNull(a.error);
+        Updater.update(a, 9 * h, today); // через 6+ часов то же значение — тариф сменился
+        assertNull(a.error, a.error);
+        assertEquals(7.0, a.lastFee, 0.001);
+    }
+
+    @Test
+    public void pingWithoutLogin() {
+        Fetcher.Ping p = Fetcher.ping(base + "/mega/");
+        assertTrue(p.message, p.ok);
+        assertTrue(p.hasLoginForm);
+        Fetcher.Ping bad = Fetcher.ping("http://127.0.0.1:1/");
+        assertFalse(bad.ok);
+        assertTrue(bad.message, bad.message.startsWith("✗ Сайт недоступен"));
+    }
+
+    @Test
+    public void untilFromChargeHistory() {
+        Account a = new Account();
+        long day = 24 * 3600_000L;
+        long t0 = new SimpleDate(2026, 11, 20).toEpochDay() * day + 12 * 3600_000L;
+        a.addHistory(t0, 1500);
+        a.addHistory(t0 + 5 * day, 1500);
+        a.addHistory(t0 + 11 * day, 789);     // 01.12 списано 711
+        a.addHistory(t0 + 15 * day, 2789);    // пополнение
+        a.addHistory(t0 + 19 * day, 2789);
+        Charges.Result r = Charges.detect(a.history);
+        assertEquals(Charges.MONTHLY, r.type);
+        assertEquals(711.0, r.fee, 0.001);
+        assertEquals(0, r.day); // между точками 6 дней — день неточен
+        a.history.clear();
+        a.addHistory(t0, 1500);
+        a.addHistory(t0 + 10 * day, 1500);
+        a.addHistory(t0 + 11 * day, 789);
+        r = Charges.detect(a.history);
+        assertEquals(1, r.day);
+
+        Updater.Values v = new Updater.Values();
+        v.balance = 2789.0;
+        Updater.apply(a, v, new SimpleDate(2026, 12, 9));
+        // 2789 / 711 = 3 полных списания: 01.01, 01.02, 01.03 → хватит до 01.04
+        assertEquals(new SimpleDate(2027, 4, 1), a.until);
+        assertEquals(Account.SOURCE_HISTORY, a.untilSource);
+
+        // ежедневное списание
+        Account d = new Account();
+        for (int i = 0; i <= 10; i++) d.addHistory(t0 + i * day, 300 - 10 * i);
+        r = Charges.detect(d.history);
+        assertEquals(Charges.DAILY, r.type);
+        assertEquals(10.0, r.perDay, 0.01);
+    }
+
+    @Test
     public void addressWithoutSchemeFallsBackToHttp() throws Exception {
         String noScheme = base.replace("http://", "") + "/mega/";
         HttpSession.Page home = new Fetcher(noScheme, "user", "secret").openEntry();
@@ -266,6 +396,21 @@ public class CoreTest {
     }
 
     // ---------- помощники ----------
+
+    private Extractor.Page alcPage() throws Exception {
+        HttpSession.Page home = new Fetcher(base + "/alc/", "abon", "пароль").openEntry();
+        return new Extractor.Page(home.doc, home.url);
+    }
+
+    private Account alcAccount(Extractor.Page page) {
+        Account a = new Account();
+        a.url = base + "/alc/";
+        a.login = "abon";
+        a.password = "пароль";
+        a.ruleBalance = Extractor.buildRule(page, pick(page, "991.17"));
+        a.ruleUntil = Extractor.buildRule(page, pick(page, "14.12.2026"));
+        return a;
+    }
 
     private static TextScanner.Match pick(Extractor.Page p, String text) {
         for (TextScanner.Match m : p.matches) if (m.text.equals(text)) return m;

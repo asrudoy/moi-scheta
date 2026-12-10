@@ -21,8 +21,6 @@ import ru.asrudoy.moischeta.core.Account;
  */
 final class SaverView extends FrameLayout {
 
-    /** Обновлять кабинеты из заставки, если последняя попытка старше этого. */
-    private static final long REFRESH_MS = 3 * 60 * 60 * 1000L;
     private static final long DRIFT_MS = 60 * 1000L;
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -51,8 +49,8 @@ final class SaverView extends FrameLayout {
     private final Runnable refresh = new Runnable() {
         @Override
         public void run() {
-            Refresher.refresh(getContext(), REFRESH_MS);
-            main.postDelayed(this, 30 * 60 * 1000L);
+            Refresher.refreshDueThrottled(getContext()); // по общему правилу частоты
+            main.postDelayed(this, 60 * 1000L);
         }
     };
 

@@ -17,6 +17,13 @@ public final class SimpleDate implements Comparable<SimpleDate> {
         return new SimpleDate(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH));
     }
 
+    /** Дата момента времени в часовом поясе устройства. */
+    public static SimpleDate ofMillis(long ms) {
+        Calendar c = Calendar.getInstance();
+        c.setTimeInMillis(ms);
+        return new SimpleDate(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH));
+    }
+
     public static boolean isValid(int y, int m, int d) {
         return y >= 1990 && y <= 2200 && m >= 1 && m <= 12 && d >= 1 && d <= daysInMonth(y, m);
     }

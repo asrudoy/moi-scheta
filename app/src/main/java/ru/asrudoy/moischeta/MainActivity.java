@@ -18,12 +18,12 @@ import android.widget.Toast;
 import java.util.List;
 
 import ru.asrudoy.moischeta.core.Account;
+import ru.asrudoy.moischeta.core.Charges;
+import ru.asrudoy.moischeta.core.SimpleDate;
 
 /** Главный экран: часы и погода, карточки кабинетов с балансом и сроком. */
 public class MainActivity extends Activity {
 
-    /** При открытии обновляем, если последняя попытка была давно. */
-    private static final long AUTO_REFRESH_MS = 15 * 60 * 1000L;
 
     private Store store;
     private Prefs prefs;
@@ -40,6 +40,7 @@ public class MainActivity extends Activity {
         public void run() {
             header.update();
             WeatherLoader.loadIfStale(MainActivity.this, header::update);
+            Refresher.refreshDueThrottled(MainActivity.this);
             checkSaver();
             main.postDelayed(this, 10000);
         }
@@ -118,7 +119,7 @@ public class MainActivity extends Activity {
     }
 
     private void bindButtons(View refresh, View add, View more) {
-        refresh.setOnClickListener(v -> Refresher.refresh(this, 0));
+        refresh.setOnClickListener(v -> Refresher.refreshAll(this));
         add.setOnClickListener(v -> startActivity(new Intent(this, AccountActivity.class)));
         more.setOnClickListener(v -> showMenu());
     }
@@ -139,7 +140,7 @@ public class MainActivity extends Activity {
         lastInteraction = System.currentTimeMillis();
         Refresher.listen(onChange);
         render();
-        Refresher.refresh(this, AUTO_REFRESH_MS);
+        Refresher.refreshDue(this);
         main.post(tick);
         askNotificationsOnce();
     }
@@ -243,7 +244,7 @@ public class MainActivity extends Activity {
                                 Notifier.checkAll(this);
                             };
                             Refresher.listen(once[0]);
-                            Refresher.refresh(this, 0);
+                            Refresher.refreshAll(this);
                     }
                 })
                 .show();
@@ -347,10 +348,42 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    private void refreshMenu() {
+        int cur = prefs.refreshHours();
+        int[] values = {4, 8, 12, 24};
+        String[] items = new String[values.length + 1];
+        for (int i = 0; i < values.length; i++) {
+            items[i] = (values[i] == cur ? "● " : "○ ") + "Не чаще раза в " + values[i] + " ч";
+        }
+        items[values.length] = "Как это работает?";
+        new AlertDialog.Builder(this)
+                .setTitle("Автообновление")
+                .setItems(items, (d, w) -> {
+                    if (w == values.length) {
+                        new AlertDialog.Builder(this)
+                                .setTitle("Автообновление")
+                                .setMessage("При запуске, на заставке и в фоне кабинеты обновляются не чаще выбранного.\n\n"
+                                        + "Сбой связи (сайт не отвечает) — до 5 повторов: через 5, 10, 20, 40 и 80 минут, "
+                                        + "дальше — по обычному расписанию.\n\n"
+                                        + "Отказ во входе (неверный пароль, капча) — сам не повторяет, чтобы провайдер "
+                                        + "не заблокировал вход. Исправьте настройки или нажмите «Обновить».\n\n"
+                                        + "Вход запоминается: пароль вводится заново, только когда сайт сам попросит.\n\n"
+                                        + "Кнопка «Обновить» и «Обновить» в карточке работают всегда.")
+                                .setPositiveButton("OK", null)
+                                .show();
+                        return;
+                    }
+                    prefs.setRefreshHours(values[w]);
+                    render();
+                })
+                .show();
+    }
+
     /** Настройки показа и работы приложения на этом устройстве. */
     private void settingsMenu() {
         boolean round = prefs.roundMoney();
         String[] items = {
+                "Автообновление: не чаще раза в " + prefs.refreshHours() + " ч…",
                 (round ? "☑ " : "☐ ") + "Округлять баланс до рублей (1 968 ₽ вместо 1 967,83 ₽)",
                 "Погода: выбрать город…",
                 "Заставка…",
@@ -360,21 +393,67 @@ public class MainActivity extends Activity {
                 .setItems(items, (d, w) -> {
                     switch (w) {
                         case 0:
+                            refreshMenu();
+                            break;
+                        case 1:
                             prefs.setRoundMoney(!round);
                             render();
                             Toast.makeText(this, !round ? "Баланс округляется до рублей" : "Баланс показывается с копейками",
                                     Toast.LENGTH_SHORT).show();
                             break;
-                        case 1:
+                        case 2:
                             startActivity(new Intent(this, CityActivity.class));
                             break;
-                        case 2:
+                        case 3:
                             saverMenu();
                             break;
                         default:
                             notificationsMenu();
                     }
                 })
+                .show();
+    }
+
+    private void openSettings(String id) {
+        Intent i = new Intent(this, AccountActivity.class);
+        i.putExtra(AccountActivity.EXTRA_ID, id);
+        startActivity(i);
+    }
+
+    /** Подробности кабинета: откуда срок, когда обновлялось, что дальше; обновить только его. */
+    private void showDetails(String id) {
+        Account a = store.get(id);
+        if (a == null) return;
+        if (!a.hasRules()) {
+            openSettings(id);
+            return;
+        }
+        SimpleDate today = SimpleDate.today();
+        StringBuilder b = new StringBuilder();
+        b.append("Баланс: ").append(a.balance != null ? Ui.money(a.balance) : "—");
+        if (a.until != null) {
+            b.append("\nСрок: ").append(Ui.untilLine(a, today));
+            b.append("\n").append(!a.untilEstimated ? "Дата взята из личного кабинета."
+                    : a.untilSource == Account.SOURCE_HISTORY ? "Дата рассчитана по истории списаний."
+                    : "Дата рассчитана по абонплате и дню списания.");
+        }
+        b.append("\n\nОбновлено: ").append(a.updatedAt > 0 ? Ui.time(a.updatedAt) : "ещё ни разу");
+        if (a.attemptAt > 0 && a.attemptAt != a.updatedAt) b.append("\nПоследняя попытка: ").append(Ui.time(a.attemptAt));
+        if (a.error != null) b.append("\n⚠ ").append(a.error);
+        b.append("\n").append(Cards.nextLine(this, a));
+        Charges.Result hist = Charges.detect(a.history);
+        if (hist != null) b.append("\n\nПо истории баланса: ").append(hist.describe());
+        if (Refresher.isRefreshing(id)) b.append("\n\nИдёт обновление…");
+
+        new AlertDialog.Builder(this)
+                .setTitle(a.displayName())
+                .setMessage(b.toString())
+                .setPositiveButton("Обновить", (d, w) -> {
+                    Refresher.refreshOne(this, id);
+                    Toast.makeText(this, "Обновляю «" + a.displayName() + "»…", Toast.LENGTH_SHORT).show();
+                })
+                .setNeutralButton("Настройки", (d, w) -> openSettings(id))
+                .setNegativeButton("Закрыть", null)
                 .show();
     }
 
@@ -423,11 +502,9 @@ public class MainActivity extends Activity {
         Cards.grid(this, list, accounts, cols, false, cols == 3 ? 0.85f : 1f, (card, a) -> {
             card.setFocusable(true);
             card.setClickable(true);
-            card.setOnClickListener(v -> {
-                Intent i = new Intent(this, AccountActivity.class);
-                i.putExtra(AccountActivity.EXTRA_ID, a.id);
-                startActivity(i);
-            });
+            card.setOnClickListener(v -> showDetails(a.id));
+            View menu = card.findViewWithTag("menu");
+            if (menu != null) menu.setOnClickListener(v -> openSettings(a.id));
             if (first[0] == null) first[0] = card;
             if (focusTag != null && focusTag.equals(a.id)) card.post(card::requestFocus);
         });

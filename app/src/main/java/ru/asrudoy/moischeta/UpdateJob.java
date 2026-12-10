@@ -14,14 +14,14 @@ import ru.asrudoy.moischeta.core.Updater;
 
 /**
  * Фоновая проверка: Android запускает её примерно раз в 6 часов, когда есть сеть.
- * Кабинеты обновляются, если данным больше 20 часов (то есть примерно раз в день),
+ * Кабинеты обновляются по общему правилу (не чаще раза в N часов, повторы после сбоя — Updater.nextDue),
  * а уведомления проверяются при каждом запуске — срок приближается и без обновлений.
  */
 public class UpdateJob extends JobService {
 
     private static final int JOB_ID = 1;
+    private static final int RETRY_JOB_ID = 2;
     private static final long PERIOD_MS = 6 * 60 * 60 * 1000L;
-    private static final long STALE_MS = 20 * 60 * 60 * 1000L;
 
     private volatile Thread worker;
 
@@ -46,20 +46,39 @@ public class UpdateJob extends JobService {
         }
     }
 
+    /** Разовая проверка через delayMs — для повторов после сбоя связи. */
+    static void scheduleRetry(Context c, long delayMs) {
+        JobScheduler js = (JobScheduler) c.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+        if (js == null) return;
+        JobInfo.Builder b = new JobInfo.Builder(RETRY_JOB_ID, new ComponentName(c, UpdateJob.class))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setMinimumLatency(Math.max(60_000L, delayMs))
+                .setOverrideDeadline(Math.max(60_000L, delayMs) + 15 * 60_000L);
+        try {
+            js.schedule(b.build());
+        } catch (RuntimeException ignored) {
+        }
+    }
+
     @Override
     public boolean onStartJob(JobParameters params) {
         worker = new Thread(() -> {
             try {
-                new Prefs(this); // применяет настройку округления для текста уведомлений
+                Prefs prefs = new Prefs(this); // заодно применяет настройку округления для текста уведомлений
                 Store store = Store.get(this);
+                long interval = prefs.refreshIntervalMs();
                 long now = System.currentTimeMillis();
+                long soonest = Long.MAX_VALUE;
                 for (Account a : store.load()) {
                     if (Thread.currentThread().isInterrupted()) return;
-                    if (!a.hasRules() || now - a.attemptAt < STALE_MS || Refresher.isRefreshing(a.id)) continue;
+                    if (!Updater.isDue(a, now, interval) || Refresher.isRefreshing(a.id)) continue;
                     Account work = a.copy();
                     Updater.update(work, System.currentTimeMillis(), SimpleDate.today());
                     store.putState(work);
+                    long next = Updater.nextDue(work, interval);
+                    if (work.error != null && next != Long.MAX_VALUE) soonest = Math.min(soonest, next);
                 }
+                if (soonest != Long.MAX_VALUE) scheduleRetry(this, soonest - System.currentTimeMillis());
                 Notifier.checkAll(this);
             } finally {
                 jobFinished(params, false);
